@@ -55,11 +55,12 @@ Needs JDK 17 and Android SDK 35. Set `sdk.dir` in `local.properties`, then:
 ```
 gradlew :engine:test :app:assembleRelease
 gradlew :evaluation:run --args=report
+gradlew :evaluation:run --args=upgrade
 ```
 The release build is signed with the local debug key so it can be installed for judging. It is not a Play Store key.
 
 ## Evaluation and limits
-See [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EVALUATION.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), [DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
+See [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EVALUATION.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
 **lost** to the time-only baseline and the redesign that followed.
 - Data is synthetic and authored with the project; it does not show real-world accuracy.
 - Tested on one API 35 emulator. Not tested on a physical phone or with TalkBack.
