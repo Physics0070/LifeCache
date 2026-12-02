@@ -8,13 +8,6 @@ private val STOP = ("a an the and or of to in on at is are was were be for with 
 fun tokens(s: String): List<String> =
     Regex("[\\p{L}\\p{N}]+").findAll(s.lowercase()).map { it.value }.filter { it.length > 1 && it !in STOP }.toList()
 
-/** Capitalised words: a deliberately simple, explainable entity heuristic. */
-fun entities(s: String): Set<String> =
-    Regex("\\b\\p{Lu}[\\p{L}\\p{N}]+").findAll(s).map { it.value.lowercase() }.filter { it !in STOP }.toSet()
-
-fun jaccard(a: Set<String>, b: Set<String>) =
-    if (a.isEmpty() || b.isEmpty()) 0.0 else (a intersect b).size.toDouble() / (a union b).size
-
 fun haversine(a: Geo, b: Geo): Double {
     val p1 = Math.toRadians(a.lat)
     val p2 = Math.toRadians(b.lat)

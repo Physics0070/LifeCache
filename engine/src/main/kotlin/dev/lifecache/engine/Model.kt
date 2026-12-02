@@ -77,10 +77,8 @@ data class Contradiction(
     val reason: String, val assertion: UserAssertion? = null,
 )
 
-data class MergeTrace(
-    val signalId: String, val episodeId: String, val time: Double, val place: Double?, val text: Double?,
-    val entity: Double?, val context: Double?, val total: Double, val threshold: Double,
-)
+/** Why one signal was placed with another. */
+data class MergeTrace(val signalId: String, val joinedTo: String, val reason: String)
 
 data class Episode(val id: String, val title: String, val span: Span, val signalIds: List<String>)
 
@@ -92,10 +90,8 @@ data class Reconstruction(
 
 /** Every tunable number lives here. Changes are logged in docs/ALGORITHMS.md. */
 data class EngineConfig(
-    val wTime: Double = .35, val wPlace: Double = .25, val wText: Double = .15,
-    val wEntity: Double = .15, val wContext: Double = .10,
-    val timeTauMin: Double = 30.0, val placeTauM: Double = 250.0,
-    val mergeThreshold: Double = .40, val windowMs: Long = 3 * HOUR, val maxEpisodeMs: Long = 8 * HOUR,
+    val segmentGapMs: Long = 30 * MIN, val topicLink: Double = .10, val placeVetoM: Double = 500.0,
+    val planMarginMs: Long = 15 * MIN, val maxEpisodeMs: Long = 8 * HOUR,
     val gapMs: Long = 20 * MIN, val stayRadiusM: Double = 120.0, val stayMinMs: Long = 8 * MIN,
     val trackBreakMs: Long = 30 * MIN,
     val reliability: Map<Modality, Double> = mapOf(

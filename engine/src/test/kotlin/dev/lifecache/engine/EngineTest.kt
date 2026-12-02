@@ -238,6 +238,26 @@ val b = hall(removed) ?: return@forEach
         assertTrue(r.episodes.any { it.signalIds.containsAll(listOf("voice", "photo")) }, r.episodes.toString())
     }
 
+    @Test fun planWithoutMatchingEvidenceDoesNotAbsorbActivity() {
+        val r = reconstruct(listOf(
+            sig("p", Modality.CALENDAR, 12, 0, "Music Club", until = 13 to 0),
+            sig("a", Modality.APP, 12, 20, "Pharmacy Delivery"), sig("m", Modality.CHAT, 12, 30, "Rest well", sender = "Maa"),
+        ))
+        assertEquals(3, r.episodes.size)
+    }
+
+    @Test fun distantPlacesNeverMerge() {
+        val r = reconstruct(listOf(
+            sig("x", Modality.PHOTO, 10, 0, "Poster", geo = home), sig("y", Modality.PHOTO, 10, 5, "Poster", src = "c2", geo = campus),
+        ))
+        assertEquals(2, r.episodes.size)
+    }
+
+    @Test fun everyMergeHasAReason() {
+        val m = reconstruct(day()).merges
+        assertTrue(m.isNotEmpty() && m.all { it.reason.isNotBlank() })
+    }
+
     @Test fun queryResolvesLastThursdayAndCitesEverySentence() {
         val q = parseQuery("What happened during my college presentation last Thursday?", clock)
         assertEquals(LocalDate.of(2026, 11, 26), q.date)

@@ -84,8 +84,9 @@ fun answer(q: Query, r: Reconstruction, zone: ZoneId): Answer {
         // A topic selects the episodes that mention it. Other episodes that merely overlap in time stay out;
         // places, transitions and gaps have no episode of their own, so they are matched by time.
         val eps = hit.mapNotNull { it.episodeId }.toSet()
+        val own = r.episodes.filter { it.id in eps }.flatMap { it.signalIds }.toSet()
         val spans = r.episodes.filter { it.id in eps }.map { it.span }
-        pool = pool.filter { e -> e in hit || e.episodeId in eps || ((e.place != null && !e.isPlan || e.id.startsWith("gap:") || e.id.startsWith("unknown:")) && spans.any { it.overlaps(e.span) }) }
+        pool = pool.filter { e -> e in hit || e.episodeId in eps || ((e.place != null && !e.isPlan || e.status == Status.UNKNOWN || e.id.startsWith("gap:") && e.supports.any { it in own }) && spans.any { it.overlaps(e.span) }) }
         if (unmatched) pool = emptyList()
         scope = " about " + q.topic.sorted().joinToString(" ")
     }

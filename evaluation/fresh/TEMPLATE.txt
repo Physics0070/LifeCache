@@ -1,0 +1,14 @@
+# Copy this to day1.txt, day2.txt and day3.txt. Lines starting with # are ignored.
+# Invent a believable day. Do not look at the engine code while writing it.
+#
+# time  or  start-end | type | who | text | group
+#   type:  photo  screenshot  calendar  chat  document  app  voice
+#   who:   sender for chat; "cancelled" for a cancelled calendar plan; otherwise leave blank
+#   text:  what the photo says, the message, the app name, the plan title...
+#   group: any label. Same label = part of the same real-life activity.
+#
+# Example (delete these lines):
+09:00-09:45 | calendar |       | Dance Rehearsal        | dance
+09:05       | photo    |       | Stage and lights       | dance
+09:20       | chat     | Riya  | Costumes look amazing  | dance
+09:25       | chat     | Papa  | Pay the electricity bill | family

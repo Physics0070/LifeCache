@@ -1,70 +1,79 @@
 package dev.lifecache.engine
 
-import kotlin.math.exp
-
 private val OWNER_DEVICE = setOf(Modality.APP, Modality.VOICE, Modality.PHOTO, Modality.SCREENSHOT)
 
-private class Group(first: Signal) {
-    val items = mutableListOf(first)
-    val start = first.span!!.start
-    var end = first.span!!.end
-}
-
 /**
- * Greedy chronological clustering. A signal joins the best episode when the mean of its three strongest
- * similarities reaches the threshold, so one weak link cannot chain two episodes together.
- * Candidates are limited to a three-hour window.
+ * Conservative clustering. Every merge needs a stated reason and may be vetoed:
+ *  1. evidence close in time and about the same topic belongs together;
+ *  2. device activity with no topic of its own joins its nearest neighbour in time;
+ *  3. a plan bridges separate evidence only when that evidence mentions the plan;
+ *  4. GPS stays join the episode they overlap most.
+ * Veto: never across distant places, and never beyond the maximum episode length.
+ * Messages and documents with no shared topic stay separate: people talk about other things.
  */
 fun cluster(signals: List<Signal>, track: List<TrackPoint>, cfg: EngineConfig): Pair<List<Episode>, List<MergeTrace>> {
     val sorted = signals.filter { it.span != null }.sortedWith(compareBy({ it.span!!.start }, { it.id }))
-    val tf = TfIdf(sorted.map { it.text })
-    val plans = sorted.filter { it.modality == Modality.CALENDAR && !it.cancelled }.map { it.span!!.widen(15 * MIN) }
+    val (plans, rest) = sorted.partition { it.modality == Modality.CALENDAR }
+    val (stays, acts) = rest.partition { it.modality == Modality.GPS }
+    val tf = TfIdf((acts + plans).map { it.text })
     val geo = sorted.associate { s ->
         s.id to (s.geo ?: if (s.modality in OWNER_DEVICE) positionAt(track, s.span!!.start, cfg.trackBreakMs) else null)
     }
-    val ents = sorted.associate { it.id to entities(it.text) }
-
-    fun sim(a: Signal, b: Signal): MergeTrace {
-        val time = exp(-(a.span!!.gapTo(b.span!!) / MIN.toDouble()) / cfg.timeTauMin)
-        val ga = geo[a.id]
-        val gb = geo[b.id]
-        val place = when {
-            ga != null && gb != null -> exp(-haversine(ga, gb) / cfg.placeTauM)
-            a.place != null && b.place != null -> if (samePlace(a.place, b.place)) 1.0 else 0.0
-            else -> null
-        }
-        val text = if (a.text.isBlank() || b.text.isBlank()) null else tf.cosine(a.text, b.text)
-        val ea = ents.getValue(a.id)
-        val eb = ents.getValue(b.id)
-        val entity = if (ea.isEmpty() || eb.isEmpty()) null else jaccard(ea, eb)
-        val ctx = if (plans.isEmpty()) null
-        else if (plans.any { it.overlaps(a.span) && it.overlaps(b.span) }) 1.0 else 0.0
-        val parts = listOf(time to cfg.wTime, place to cfg.wPlace, text to cfg.wText, entity to cfg.wEntity, ctx to cfg.wContext)
-            .mapNotNull { (v, w) -> v?.let { it to w } }
-        val corroborated = listOfNotNull(place, text, entity, ctx).any { it > 0 }
-        val total = if (!corroborated) 0.0 else parts.sumOf { it.first * it.second } / parts.sumOf { it.second }
-        return MergeTrace(a.id, "", time, place, text, entity, ctx, total, cfg.mergeThreshold)
-    }
-
-    val groups = mutableListOf<Group>()
+    val group = HashMap<String, MutableList<Signal>>()
+    sorted.forEach { group[it.id] = mutableListOf(it) }
     val traces = mutableListOf<MergeTrace>()
-    for (s in sorted) {
-        val span = s.span!!
-        // ponytail: linear scan of groups; index by end time if the benchmark shows a need.
-        val best = groups.filter { g ->
-            span.start - g.end <= cfg.windowMs && maxOf(span.end, g.end) - g.start <= cfg.maxEpisodeMs
-        }.map { g ->
-            val top = g.items.map { sim(s, it) }.sortedByDescending { it.total }.take(3)
-            g to top.first().copy(total = top.sumOf { it.total } / top.size)
-        }.maxByOrNull { it.second.total }
-        if (best != null && best.second.total >= cfg.mergeThreshold) {
-            best.first.items += s
-            best.first.end = maxOf(best.first.end, span.end)
-            traces += best.second.copy(episodeId = "ep:" + best.first.items.first().id)
-        } else groups += Group(s)
+
+    fun linked(a: Signal, b: Signal) = tf.cosine(a.text, b.text) >= cfg.topicLink
+    fun join(a: Signal, b: Signal, why: String): Boolean {
+        val ga = group.getValue(a.id)
+        val gb = group.getValue(b.id)
+        if (ga === gb) return false
+        // ponytail: compares all located members; groups are small because episodes are capped at 8 h.
+        val far = ga.any { x -> geo[x.id]?.let { p -> gb.any { y -> geo[y.id]?.let { haversine(p, it) > cfg.placeVetoM } ?: false } } ?: false }
+        val both = ga + gb
+        if (far || both.maxOf { it.span!!.end } - both.minOf { it.span!!.start } > cfg.maxEpisodeMs) return false
+        ga += gb
+        gb.forEach { group[it.id] = ga }
+        traces += MergeTrace(b.id, a.id, why)
+        return true
     }
-    val eps = groups.map { g ->
-        Episode("ep:" + g.items.first().id, episodeTitle(g.items), Span(g.start, g.end), g.items.map { it.id })
+
+    // Time segments: a run of evidence with no pause longer than the limit.
+    val segments = mutableListOf<MutableList<Signal>>()
+    var end = Long.MIN_VALUE
+    acts.forEach {
+        if (segments.isEmpty() || it.span!!.start - end > cfg.segmentGapMs) segments += mutableListOf<Signal>()
+        segments.last() += it
+        end = maxOf(end, it.span!!.end)
+    }
+    for (seg in segments) {
+        for (i in seg.indices) for (j in i + 1 until seg.size) {
+            if (seg[j].span!!.start - seg[i].span!!.end > cfg.maxEpisodeMs) break
+            if (linked(seg[i], seg[j])) join(seg[i], seg[j], "close in time and same topic")
+        }
+        for (s in seg.filter { it.modality in OWNER_DEVICE && group.getValue(it.id).size == 1 }) {
+            seg.filter { it !== s && it.modality in OWNER_DEVICE }
+                .sortedWith(compareBy({ it.span!!.gapTo(s.span!!) }, { it.id }))
+                .firstOrNull { join(it, s, "device activity next to this in time") }
+        }
+    }
+    for (p in plans.filter { !it.cancelled }) {
+        val window = p.span!!.widen(cfg.planMarginMs)
+        acts.filter { a ->
+            window.overlaps(a.span!!) && linked(p, a) && group.getValue(a.id).none { it.modality == Modality.CALENDAR && it.id != p.id }
+        }.forEach { join(p, it, "evidence mentions this plan during its time") }
+    }
+    for (p in plans.filter { it.cancelled }) {
+        acts.filter { linked(p, it) && it.span!!.gapTo(p.span!!) <= 3 * HOUR }
+            .minWithOrNull(compareBy({ it.span!!.gapTo(p.span!!) }, { it.id }))?.let { join(it, p, "mentions this cancelled plan") }
+    }
+    for (s in stays) {
+        acts.filter { it.span!!.overlaps(s.span!!) }
+            .groupBy { group.getValue(it.id) }.values.maxByOrNull { it.size }?.let { join(it.first(), s, "recorded during this stay") }
+    }
+    val eps = sorted.map { group.getValue(it.id) }.distinctBy { System.identityHashCode(it) }.map { g ->
+        val items = g.sortedWith(compareBy({ it.span!!.start }, { it.id }))
+        Episode("ep:" + items.first().id, episodeTitle(items), Span(items.first().span!!.start, items.maxOf { it.span!!.end }), items.map { it.id })
     }
     return eps to traces
 }
