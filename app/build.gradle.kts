@@ -14,6 +14,10 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+    buildTypes {
+        // Debug-signed so judges can install it; a Play release would use a private key kept outside Git.
+        release { signingConfig = signingConfigs.getByName("debug") }
+    }
     buildFeatures { compose = true }
 }
 kotlin { jvmToolchain(17) }

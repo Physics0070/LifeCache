@@ -112,7 +112,7 @@ private fun AskScreen(s: UiState, vm: LifeViewModel, onImport: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 q, { q = it }, Modifier.fillMaxWidth(), label = { Text("Ask about a day, place or event") },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { vm.ask(q) }), maxLines = 3,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { vm.ask(q) }), singleLine = true,
             )
             Spacer(Modifier.height(10.dp))
             Button({ vm.ask(q) }, enabled = q.isNotBlank() && s.scoped.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Reconstruct") }

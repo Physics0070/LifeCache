@@ -113,7 +113,7 @@ private fun EventRow(e: Event, snippet: String?, z: ZoneId, evidenceOnly: Boolea
     val hidden = evidenceOnly && e.status == Status.INFERRED
     val shown = if (hidden) Status.UNKNOWN else e.status
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(enabled = !hidden, onClickLabel = "Show evidence", onClick = onClick).padding(vertical = 2.dp)) {
-        Text(clockText(e.span, z).replace("–", "\n"), Modifier.width(58.dp).padding(top = 10.dp), fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+        Text(clockText(e.span, z).replace("–", "\n"), Modifier.widthIn(min = 58.dp).padding(top = 10.dp, end = 4.dp), fontFamily = FontFamily.Monospace, fontSize = 14.sp)
         Rail(shown, Modifier.fillMaxHeight())
         Column(Modifier.weight(1f).padding(12.dp, 8.dp).heightIn(min = 48.dp)) {
             Text(if (hidden) "No direct evidence" else if (e.status == Status.UNKNOWN) "Nothing was recorded" else e.title, style = MaterialTheme.typography.titleMedium)
@@ -121,6 +121,24 @@ private fun EventRow(e: Event, snippet: String?, z: ZoneId, evidenceOnly: Boolea
             Text((if (hidden) "Inference hidden" else word(e)) + extra, color = tone(shown), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             if (!hidden && snippet != null) Text(snippet, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (!hidden && e.hypotheses.size > 1) Text("${e.hypotheses.size} possible explanations", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Short answer assembled from events; every line opens the evidence it came from. */
+@Composable
+private fun Summary(events: List<Event>, z: ZoneId, evidenceOnly: Boolean, open: (String) -> Unit) {
+    val places = events.filter { it.place != null && !it.isPlan && it.id.startsWith("at:") && !(evidenceOnly && it.status == Status.INFERRED) }
+    if (places.isEmpty()) return
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Column(Modifier.padding(16.dp, 10.dp)) {
+            Text("In short", style = MaterialTheme.typography.labelLarge)
+            places.take(5).forEach { e ->
+                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Show evidence") { open(e.id) }, verticalArrangement = Arrangement.Center) {
+                    Text("${clockText(e.span, z)}  ${e.title}", style = MaterialTheme.typography.titleMedium)
+                    Text(word(e) + " · ${e.supports.size} item${if (e.supports.size == 1) "" else "s"} of evidence", color = tone(e.status), style = MaterialTheme.typography.bodySmall)
+                }
+            }
         }
     }
 }
@@ -151,6 +169,7 @@ private fun CoverageBar(events: List<Event>, evidenceOnly: Boolean) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimelineScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onWhatIf: () -> Unit) {
     val a = s.answer ?: return
@@ -159,13 +178,14 @@ fun TimelineScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onWha
         item {
             Back(s.question) { vm.closeAnswer() }
             Text("Understood as: ${a.interpretation}", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (a.query.topic.isNotEmpty()) AssistChip({ vm.editQuery { it.copy(topic = emptySet()) } }, { Text("Remove topic") })
                 if (a.query.date != null) AssistChip({ vm.editQuery { it.copy(date = it.date?.minusDays(1)) } }, { Text("Day before") })
                 if (a.query.date != null) AssistChip({ vm.editQuery { it.copy(date = null) } }, { Text("Any day") })
             }
             if (s.removed.isNotEmpty()) Text("What-if view: ${s.removed.size} source(s) temporarily ignored", color = MaterialTheme.colorScheme.error)
             Spacer(Modifier.height(12.dp))
+            Summary(a.events, vm.zone, s.evidenceOnly) { open = it }
             CoverageBar(a.events, s.evidenceOnly)
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -174,7 +194,7 @@ fun TimelineScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onWha
                 }
                 Switch(s.evidenceOnly, { vm.setEvidenceOnly(it) }, Modifier.semantics { contentDescription = "Evidence only" })
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onWhatIf, Modifier.heightIn(min = 48.dp)) { Text("What if this were wrong?") }
                 val n = s.rec?.contradictions?.size ?: 0
                 if (n > 0) OutlinedButton(onConflicts, Modifier.heightIn(min = 48.dp)) { Text("$n conflicts") }
@@ -259,6 +279,7 @@ private fun Thumb(artifactId: String, vm: LifeViewModel) {
     bmp?.let { Image(it, "Imported image", Modifier.fillMaxWidth().heightIn(max = 200.dp), contentScale = ContentScale.Fit) }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConflictScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
     val rec = s.rec ?: return
@@ -295,11 +316,11 @@ fun ConflictScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
                         TextButton({ vm.undo(c.id) }) { Text("Undo") }
                     } else {
                         Text("Unresolved", style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ vm.resolve(c.id, Choice.PREFER_A) }, Modifier.weight(1f)) { Text("A is right") }
-                            OutlinedButton({ vm.resolve(c.id, Choice.PREFER_B) }, Modifier.weight(1f)) { Text("B is right") }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton({ vm.resolve(c.id, Choice.PREFER_A) }, Modifier.heightIn(min = 48.dp)) { Text("A is right") }
+                            OutlinedButton({ vm.resolve(c.id, Choice.PREFER_B) }, Modifier.heightIn(min = 48.dp)) { Text("B is right") }
                         }
-                        Row {
+                        FlowRow {
                             TextButton({ vm.resolve(c.id, Choice.UNCERTAIN) }) { Text("Both uncertain") }
                             TextButton({ noteFor = c.id; note = "" }) { Text("Add correction") }
                         }

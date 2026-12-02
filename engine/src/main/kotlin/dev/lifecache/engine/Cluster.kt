@@ -82,8 +82,8 @@ private fun episodeTitle(g: List<Signal>): String {
     val what = g.flatMap { tokens(it.text).toSet() }.filter { it.any(Char::isLetter) }.groupingBy { it }.eachCount()
         .entries.filter { it.value > 1 }.sortedWith(compareBy({ -it.value }, { it.key })).take(2)
         .joinToString(" ") { it.key }.replaceFirstChar { it.uppercase() }
-    val place = g.filter { it.modality != Modality.CALENDAR }.mapNotNull { it.place }.groupingBy { it }.eachCount()
-        .entries.sortedWith(compareBy({ -it.value }, { it.key })).firstOrNull()?.key
+    // Name a place only when the whole episode has one.
+    val place = g.filter { it.modality != Modality.CALENDAR }.mapNotNull { it.place }.distinct().singleOrNull()
     return when {
         what.isBlank() -> place ?: "Activity"
         place == null -> what

@@ -75,7 +75,7 @@ fun reconstruct(
     groups.forEach { g ->
         val key = tokens(g.first().value).joinToString("-")
         val n = seen.merge(key, 1, Int::plus)
-        events += event("at:$key:$n", "At ${g.first().value}", g, place = g.first().value)
+        events += event("at:$key:$n", "At " + (if (g.first().value.first().isLetter()) g.first().value else "an unnamed place (${g.first().value})"), g, place = g.first().value)
     }
     fun one(id: String) = claims.filter { it.signalId == id }.let { if (it.isEmpty()) 0 else score(it.take(1), emptyList(), byId, cfg).score }
     fun inferred(strength: Double, ids: List<String>) = (strength * ids.map(::one).average()).roundToInt().coerceIn(0, 60)
