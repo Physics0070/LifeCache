@@ -19,7 +19,7 @@ source (40 if the user rejected this side), at most 40. Inferences are capped at
 ## Tuning log
 | Date | Change | Evidence |
 |---|---|---|
-| 2 Dec | Labels frozen in commit 8399218 before tuning | |
+| 2 Dec | Labels frozen before tuning, in the commit "Freeze evaluation scenarios and labels before tuning" | |
 | 2 Dec | Initial tau 45, threshold .60 | Development F1 .63, below time-only .74 |
 | 2 Dec | Tried treating zero text overlap as missing | Worse precision; removed |
 | 2 Dec | Chose tau 30, threshold .40 | Development F1 .87, 0/10 false inferences. Highest was .89 with 1 false |
