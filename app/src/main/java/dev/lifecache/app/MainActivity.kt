@@ -17,7 +17,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
@@ -43,23 +44,30 @@ class MainActivity : ComponentActivity() {
 private fun App(vm: LifeViewModel = viewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var sub by rememberSaveable { mutableStateOf("") } // "", "conflicts" or "whatif"
+    var sub by rememberSaveable { mutableStateOf("") } // "", "conflicts", "whatif", "diff" or "xray:<event>"
+    var event by rememberSaveable { mutableStateOf<String?>(null) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) { // recording never continues once the app is left
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.stopRecording() }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
     if (!s.ready) return
     if (!s.onboarded) {
-        Onboarding(onSample = { vm.finishOnboarding(); vm.loadSample() }, onOwn = { vm.finishOnboarding(); vm.setSample(false); tab = 1 })
+        Onboarding(onSample = { vm.finishOnboarding(); vm.loadSample() }, onOwn = { vm.finishOnboarding(); vm.setSample(false); tab = 3 })
         return
     }
-    BackHandler(sub.isNotEmpty() || s.answer != null || tab != 0) {
+    BackHandler(sub.isNotEmpty() || tab != 0 || s.answer != null) {
         when {
-            tab != 0 -> tab = 0
             sub.isNotEmpty() -> sub = ""
-            else -> vm.closeAnswer()
+            tab == 2 && s.answer != null -> vm.closeAnswer()
+            else -> tab = 0
         }
     }
     Scaffold(
         bottomBar = {
             NavigationBar {
-                listOf("Ask" to Icons.Default.Search, "Import" to Icons.Default.Add, "Privacy" to Icons.Default.Lock).forEachIndexed { i, (t, ic) ->
+                listOf("Today" to Icons.Default.Place, "Timeline" to Icons.AutoMirrored.Filled.List, "Explore" to Icons.Default.Search, "Vault" to Icons.Default.Lock).forEachIndexed { i, (t, ic) ->
                     NavigationBarItem(tab == i, { tab = i; sub = "" }, { Icon(ic, null) }, label = { Text(t) })
                 }
             }
@@ -67,18 +75,60 @@ private fun App(vm: LifeViewModel = viewModel()) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (s.sample) SampleBanner()
+            if (s.recording) Surface(color = MaterialTheme.colorScheme.errorContainer) {
+                Row(Modifier.fillMaxWidth().padding(20.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recording location · ${s.samples} samples", Modifier.weight(1f))
+                    TextButton({ vm.stopRecording() }) { Text("Stop") }
+                }
+            }
             s.busy?.let {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(it, Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall)
+                Text(it, Modifier.padding(20.dp, 8.dp), style = MaterialTheme.typography.bodySmall)
+            }
+            if (s.removed.isNotEmpty() && sub != "whatif") Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+                Row(Modifier.fillMaxWidth().padding(20.dp, 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Experiment: ${s.removed.size} source(s) ignored", Modifier.weight(1f))
+                    TextButton({ vm.restore() }) { Text("Restore") }
+                }
             }
             when {
-                tab == 1 -> ImportScreen(s, vm)
-                tab == 2 -> PrivacyScreen(s, vm)
                 sub == "conflicts" -> ConflictScreen(s, vm) { sub = "" }
                 sub == "whatif" -> WhatIfScreen(s, vm) { sub = "" }
-                s.answer != null -> TimelineScreen(s, vm, onConflicts = { sub = "conflicts" }, onWhatIf = { sub = "whatif" })
-                else -> AskScreen(s, vm, onImport = { tab = 1 })
+                sub == "diff" -> DiffScreen(s, vm) { sub = "" }
+                sub.startsWith("xray:") -> XRayScreen(sub.removePrefix("xray:"), s, vm, { sub = "" }) { sub = "whatif" }
+                tab == 0 -> TodayScreen(s, vm, { tab = 3 }, { event = it }, { sub = "conflicts" })
+                tab == 1 -> DayTimeline(s, vm, { sub = "conflicts" }, { sub = "whatif" }, { sub = "diff" }) { event = it }
+                tab == 3 -> VaultScreen(s, vm)
+                s.answer != null -> TimelineScreen(s, vm, { sub = "conflicts" }, { sub = "whatif" }) { sub = "xray:$it" }
+                else -> AskScreen(s, vm, onImport = { tab = 3 })
             }
+        }
+    }
+    s.rec?.events?.firstOrNull { it.id == event }?.let { EvidenceSheet(it, s, vm, { id -> event = null; sub = "xray:$id" }) { event = null } }
+}
+
+@Composable
+private fun DayTimeline(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onWhatIf: () -> Unit, onDiff: () -> Unit, onOpen: (String) -> Unit) {
+    val d = s.day
+    LazyColumn(contentPadding = PaddingValues(20.dp, 12.dp, 20.dp, 32.dp)) {
+        item {
+            Text(d?.date?.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM", java.util.Locale.ENGLISH)) ?: "Timeline", style = MaterialTheme.typography.headlineMedium)
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("Evidence only", style = MaterialTheme.typography.titleMedium); Text("Hide everything LifeCache inferred", style = MaterialTheme.typography.bodySmall) }
+                Switch(s.evidenceOnly, { vm.setEvidenceOnly(it) })
+            }
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onWhatIf, Modifier.heightIn(min = 48.dp)) { Text("What if?") }
+                s.rec?.contradictions?.size?.takeIf { it > 0 }?.let { OutlinedButton(onConflicts, Modifier.heightIn(min = 48.dp)) { Text("$it conflicts") } }
+                if (vm.lastBatch().isNotEmpty()) OutlinedButton(onDiff, Modifier.heightIn(min = 48.dp)) { Text("Reality Diff") }
+            }
+            if (d == null) Text("Nothing recorded yet.", Modifier.padding(vertical = 20.dp))
+        }
+        items(d?.events.orEmpty(), key = { it.id }) { e ->
+            val snippet = e.claimIds.singleOrNull()?.takeIf { !e.isPlan && !it.contains(":AT:") }
+                ?.let { id -> s.rec?.claims?.firstOrNull { it.id == id }?.value?.trim()?.replace('\n', ' ') }?.takeIf { it.isNotBlank() && it !in e.title }
+            EventRow(e, snippet, vm.zone, s.evidenceOnly) { onOpen(e.id) }
         }
     }
 }
@@ -123,8 +173,8 @@ private fun AskScreen(s: UiState, vm: LifeViewModel, onImport: () -> Unit) {
         } else {
             item { Heading("Try asking") }
             val samples = listOf(
-                "What happened during my college presentation last Thursday?", "Where was I last Thursday at 10:15 AM?",
-                "Show all contradictions", "Which part of my day is missing?",
+                "What happened during my college presentation last Thursday?", "Where did I go last Thursday?", "Why does LifeCache think the presentation happened?",
+                "How long was I at the cafe last Thursday?", "What was my longest stay last Thursday?", "Show all contradictions", "Which part of my day is missing?",
             )
             items((s.recent + samples).distinct()) { t ->
                 Card({ q = t; vm.ask(t) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(t, Modifier.padding(16.dp)) }
@@ -141,24 +191,36 @@ private fun AskScreen(s: UiState, vm: LifeViewModel, onImport: () -> Unit) {
 }
 
 @Composable
-private fun ImportScreen(s: UiState, vm: LifeViewModel) {
+private fun VaultScreen(s: UiState, vm: LifeViewModel) {
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { vm.import(it) }
     val docs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { vm.import(it) }
     val cal = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) vm.importCalendar() else vm.note(ImportResult("Device calendar", false, "Permission denied. You can import an .ics file instead."))
     }
+    val loc = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { g ->
+        if (g[Manifest.permission.ACCESS_FINE_LOCATION] == true) vm.startRecording()
+        else vm.note(ImportResult("Location recording", false, "Precise location was not granted. You can still import a GPX, CSV or JSON file."))
+    }
+    var confirm by remember { mutableStateOf(false) }
     val m = Modifier.fillMaxWidth().heightIn(min = 52.dp)
     LazyColumn(contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("Import evidence", style = MaterialTheme.typography.headlineMedium)
-            Text("You choose each file. Nothing is scanned in the background.")
+            Text("Vault", style = MaterialTheme.typography.headlineMedium)
+            Text("Your evidence, on this device. You choose each item; nothing is collected in the background.")
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, m, enabled = s.busy == null) { Text("Photos and screenshots") }
-                OutlinedButton({ docs.launch(arrayOf("*/*")) }, m, enabled = s.busy == null) { Text("Files: GPX, ICS, chat, text") }
+                OutlinedButton({ docs.launch(arrayOf("*/*")) }, m, enabled = s.busy == null) { Text("Files: GPX, CSV, JSON, ICS, chat, text") }
                 OutlinedButton({ cal.launch(Manifest.permission.READ_CALENDAR) }, m, enabled = s.busy == null) { Text("Device calendar, last 30 days") }
+                if (!s.recording) OutlinedButton({ loc.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }, m, enabled = s.busy == null) { Text("Record location while app is open") }
+                else Button({ vm.stopRecording() }, m) { Text("Stop recording") }
+                Text("Recording uses GPS only while LifeCache is open, and stops when you leave it.", style = MaterialTheme.typography.bodySmall)
                 TextButton({ vm.loadSample() }, m, enabled = s.busy == null) { Text("Load sample day") }
+                if (s.sample && s.scoped.isNotEmpty()) {
+                    TextButton({ vm.addSampleUpdate() }, m, enabled = s.busy == null) { Text("Add late sample evidence") }
+                    TextButton({ vm.resetSample() }, m, enabled = s.busy == null) { Text("Reset sample day") }
+                }
                 Text("The photo picker may hide location. Choosing the original through Files may keep it.", style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -180,16 +242,8 @@ private fun ImportScreen(s: UiState, vm: LifeViewModel) {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun PrivacyScreen(s: UiState, vm: LifeViewModel) {
-    var confirm by remember { mutableStateOf(false) }
-    LazyColumn(contentPadding = PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("Sources and privacy", style = MaterialTheme.typography.headlineMedium)
-            Spacer(Modifier.height(8.dp))
+            Heading("Privacy facts")
             Fact("Internet permission", if (s.hasNetwork) "PRESENT" else "Absent in installed app")
             Fact("Processing", "On this device")
             Fact("Text recognition", "Bundled ML Kit model")
@@ -213,7 +267,7 @@ private fun PrivacyScreen(s: UiState, vm: LifeViewModel) {
         item {
             OutlinedButton({ confirm = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = s.artifacts.isNotEmpty()) { Text("Delete everything") }
         }
-    }
+        }
     if (confirm) AlertDialog(
         { confirm = false }, title = { Text("Delete everything?") },
         text = { Text("All imported copies, results and your decisions will be removed. This cannot be undone. Your originals are not touched.") },

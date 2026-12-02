@@ -24,7 +24,8 @@ data class UiState(
     val artifacts: List<ArtifactRow> = emptyList(), val rec: Reconstruction? = null, val recMs: Long = 0,
     val question: String = "", val answer: Answer? = null, val recent: List<String> = emptyList(),
     val evidenceOnly: Boolean = false, val removed: Set<String> = emptySet(), val changes: List<Change> = emptyList(),
-    val busy: String? = null, val results: List<ImportResult> = emptyList(), val dbBytes: Long = 0, val hasNetwork: Boolean = false,
+    val days: List<java.time.LocalDate> = emptyList(), val day: DayReport? = null, val dayAnswer: DayAnswer? = null,
+    val recording: Boolean = false, val samples: Int = 0, val busy: String? = null, val results: List<ImportResult> = emptyList(), val dbBytes: Long = 0, val hasNetwork: Boolean = false,
 ) {
     val scoped get() = artifacts.filter { (it.origin == Origin.SAMPLE.name) == sample }
 }
@@ -34,6 +35,9 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
     private val importer = Importer(app, dao)
     private val prefs = app.getSharedPreferences("ui", 0)
     private val lock = Mutex()
+    private var labels = emptyList<Waypoint>()
+    private val tracker: Tracker = Tracker(app) { n -> _s.update { it.copy(samples = n, recording = isRecording()) } }
+    private fun isRecording(): Boolean = tracker.running
     private var signals = emptyList<Signal>()
     private var assertions = emptyList<UserAssertion>()
     private val _s = MutableStateFlow(UiState())
@@ -63,17 +67,21 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
         val st = _s.value
         signals = dao.signals(st.sample).map { it.toSignal() }
         assertions = dao.assertions(origin).map { UserAssertion(it.contradictionId, Choice.valueOf(it.choice), it.note) }
+        labels = dao.labels(origin).map { Waypoint(it.name, Geo(it.lat, it.lon)) }
         val arts = dao.artifacts()
         val t0 = System.nanoTime()
         val removed = st.removed intersect arts.map { it.id }.toSet()
-        val (rec, diff) = if (removed.isEmpty()) reconstruct(signals, assertions) to emptyList() else whatIf(signals, assertions, removed)
+        val (rec, diff) = if (removed.isEmpty()) reconstruct(signals, assertions, labels = labels) to emptyList() else whatIf(signals, assertions, removed, labels = labels)
         val ms = (System.nanoTime() - t0) / 1_000_000
         val ctx = getApplication<Application>()
         val db = ctx.getDatabasePath("life.db").parentFile?.listFiles()?.filter { it.name.startsWith("life.db") }?.sumOf { it.length() } ?: 0
         val net = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
             .contains("android.permission.INTERNET")
+        val days = daysIn(rec, zone)
+        val date = st.day?.date?.takeIf { it in days } ?: days.lastOrNull()
+        val report = date?.let { dayReport(rec, it, zone) }
         _s.update {
-            it.copy(artifacts = arts, rec = rec, recMs = ms, changes = diff, removed = removed, dbBytes = db, hasNetwork = net,
+            it.copy(days = days, day = report, artifacts = arts, rec = rec, recMs = ms, changes = diff, removed = removed, dbBytes = db, hasNetwork = net,
                 answer = it.answer?.let { a -> answer(a.query, rec, zone) })
         }
     }
@@ -81,8 +89,9 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
     fun ask(q: String) {
         val rec = _s.value.rec ?: return
         if (q.isBlank()) return
+        val da = askDays(q, rec, clock, zone)
         val a = answer(parseQuery(q, clock), rec, zone)
-        _s.update { it.copy(question = q, answer = a, recent = (listOf(q) + it.recent).distinct().take(4)) }
+        _s.update { it.copy(question = q, answer = a, dayAnswer = da, recent = (listOf(q) + it.recent).distinct().take(4)) }
     }
 
     /** Lets the user correct how the question was understood. */
@@ -92,28 +101,29 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
         if (rec == null || a == null) it else it.copy(answer = answer(change(a.query), rec, zone))
     }
 
-    fun closeAnswer() = _s.update { it.copy(answer = null, question = "") }
+    fun closeAnswer() = _s.update { it.copy(answer = null, dayAnswer = null, question = "") }
     fun setEvidenceOnly(on: Boolean) = _s.update { it.copy(evidenceOnly = on) }
     fun setSample(on: Boolean) {
         prefs.edit().putBoolean("sample", on).apply()
-        _s.update { it.copy(sample = on, answer = null, question = "", removed = emptySet(), recent = emptyList(), results = emptyList()) }
+        _s.update { it.copy(sample = on, day = null, dayAnswer = null, answer = null, question = "", removed = emptySet(), recent = emptyList(), results = emptyList()) }
         work(null) {}
     }
     fun loadSample() {
         if (!_s.value.sample) setSample(true)
-        work("Reading sample files on this device") { val r = importer.importSample(); _s.update { it.copy(results = r) } }
+        work("Reading sample files on this device") { importer.newBatch(); val r = importer.importSample(); _s.update { it.copy(results = r) } }
     }
     fun import(uris: List<Uri>) {
         if (uris.isEmpty()) return
         if (_s.value.sample) setSample(false)
         work("Importing ${uris.size} file${if (uris.size == 1) "" else "s"}") {
+            importer.newBatch()
             val r = uris.map { importer.importUri(it) }
             _s.update { it.copy(results = r) }
         }
     }
     fun importCalendar() {
         if (_s.value.sample) setSample(false)
-        work("Reading device calendar") { val r = importer.importCalendar(); _s.update { it.copy(results = listOf(r)) } }
+        work("Reading device calendar") { importer.newBatch(); val r = importer.importCalendar(); _s.update { it.copy(results = listOf(r)) } }
     }
     fun note(r: ImportResult) = _s.update { it.copy(results = listOf(r)) }
     fun toggleRemoved(id: String) {
@@ -124,6 +134,34 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun restore() { _s.update { it.copy(removed = emptySet()) }; work(null) {} }
     fun resolve(id: String, choice: Choice, note: String = "") = work(null) { dao.putAssertion(AssertionRow(id, origin, choice.name, note)) }
+    fun showDay(d: java.time.LocalDate) = _s.update { it.copy(day = it.rec?.let { r -> dayReport(r, d, zone) }) }
+    fun label(g: Geo, name: String) = work(null) { dao.clearLabel(g.lat, g.lon, origin); dao.putLabel(LabelRow(g.lat, g.lon, origin, name)) }
+    fun addSampleUpdate() = work("Reading new sample evidence") { importer.newBatch(); val r = importer.importSampleUpdate(); _s.update { it.copy(results = r) } }
+    fun resetSample() {
+        work("Resetting the sample") {
+            dao.artifacts().filter { it.origin == "SAMPLE" }.forEach { importer.delete(it.id) }
+            dao.assertions("SAMPLE").forEach { dao.undo(it.contradictionId, "SAMPLE") }
+            dao.labels("SAMPLE").forEach { dao.clearLabel(it.lat, it.lon, "SAMPLE") }
+            _s.update { it.copy(answer = null, dayAnswer = null, removed = emptySet(), day = null) }
+        }
+        loadSample()
+    }
+    fun lastBatch(): List<ArtifactRow> { val a = _s.value.scoped; val t = a.maxOfOrNull { it.importedAt }; return a.filter { it.importedAt == t }.takeIf { it.size < a.size }.orEmpty() }
+    suspend fun lastDiff(): RealityDiff = withContext(Dispatchers.Default) { realityDiff(signals, assertions, lastBatch().map { it.id }.toSet(), labels = labels) }
+    suspend fun contributions(id: String): List<Contribution> = withContext(Dispatchers.Default) {
+        _s.value.rec?.let { contributions(signals, assertions, it, id) }.orEmpty()
+    }
+    fun startRecording() {
+        if (_s.value.sample) setSample(false)
+        tracker.start()?.let { note(ImportResult("Location recording", false, it)) }
+    }
+    fun stopRecording() {
+        if (!tracker.running) return
+        val csv = tracker.stop()
+        if (csv == null) note(ImportResult("Location recording", false, "Too few samples were recorded."))
+        else work("Saving location recording") { importer.newBatch(); val r = importer.importRecording(csv); _s.update { it.copy(results = listOf(r)) } }
+    }
+    override fun onCleared() { tracker.stop() }
     fun undo(id: String) = work(null) { dao.undo(id, origin) }
     fun delete(id: String) = work("Deleting") { importer.delete(id) }
     fun deleteAll() = work("Deleting everything") { importer.deleteAll(); _s.update { it.copy(answer = null, results = emptyList(), removed = emptySet()) } }

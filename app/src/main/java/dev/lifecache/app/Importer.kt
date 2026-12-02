@@ -22,6 +22,9 @@ import kotlinx.coroutines.withContext
 data class ImportResult(val name: String, val ok: Boolean, val message: String)
 
 class Importer(private val c: Context, private val dao: LifeDao) {
+    /** Files imported together share one time, which is what Reality Diff compares. */
+    private var batch = 0L
+    fun newBatch() { batch = System.currentTimeMillis() }
     private val files = File(c.filesDir, "artifacts").apply { mkdirs() }
     fun file(id: String) = File(files, id)
 
@@ -49,6 +52,18 @@ class Importer(private val c: Context, private val dao: LifeDao) {
         }
     }
 
+    suspend fun importRecording(bytes: ByteArray): ImportResult = withContext(Dispatchers.IO) {
+        try { importBytes("recording.csv", "text/csv", bytes, Origin.DEVICE, null, ZoneId.systemDefault()) }
+        catch (e: BadFile) { ImportResult("Recording", false, e.message ?: "Nothing usable was recorded") }
+    }
+
+    /** Extra evidence kept out of the first sample load, so Reality Diff can be demonstrated on real input. */
+    suspend fun importSampleUpdate(): List<ImportResult> = withContext(Dispatchers.IO) {
+        c.assets.list("sample-update").orEmpty().sorted().map { n ->
+            importBytes(n, "", c.assets.open("sample-update/$n").use { it.readBytes() }, Origin.SAMPLE, null, ZoneId.of("Asia/Kolkata"))
+        }
+    }
+
     suspend fun importSample(): List<ImportResult> = withContext(Dispatchers.IO) {
         c.assets.list("sample").orEmpty().sorted().map { n ->
             val b = c.assets.open("sample/$n").use { it.readBytes() }
@@ -71,7 +86,7 @@ class Importer(private val c: Context, private val dao: LifeDao) {
             val (modality, signals) = if (image) image(id, name, mime, zone, modified) else parseText(name, bytes, id, zone, modified)
             val ms = (System.nanoTime() - t0) / 1_000_000
             val note = if (signals.any { it.span == null }) "Undated" else "OK"
-            dao.add(ArtifactRow(id, modality.name, name, mime, hash, origin.name, System.currentTimeMillis(), note, bytes.size.toLong(), ms),
+            dao.add(ArtifactRow(id, modality.name, name, mime, hash, origin.name, batch, note, bytes.size.toLong(), ms),
                 signals.map { it.toRow() })
             return ImportResult(name, true, "${signals.size} signal${if (signals.size == 1) "" else "s"} in $ms ms")
         } catch (e: Exception) {
@@ -115,7 +130,7 @@ class Importer(private val c: Context, private val dao: LifeDao) {
 
     /** Device calendar: last 30 days, read only after the user grants permission. Each event is one artifact. */
     suspend fun importCalendar(): ImportResult = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
+        val now = batch
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().let {
             android.content.ContentUris.appendId(it, now - 30 * 24 * HOUR)
             android.content.ContentUris.appendId(it, now + 24 * HOUR)
@@ -145,7 +160,7 @@ class Importer(private val c: Context, private val dao: LifeDao) {
 
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { dao.delete(id); file(id).delete() }
     suspend fun deleteAll() = withContext(Dispatchers.IO) {
-        dao.deleteArtifacts(); dao.deleteAssertions(); files.listFiles()?.forEach { it.delete() }
+        dao.deleteArtifacts(); dao.deleteAssertions(); dao.deleteLabels(); files.listFiles()?.forEach { it.delete() }
     }
 }
 

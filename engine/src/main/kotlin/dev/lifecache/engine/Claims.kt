@@ -39,7 +39,8 @@ fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim>
         }
         if (s.modality == Modality.GPS || s.modality == Modality.CALENDAR || s.modality == Modality.APP) continue
 
-        for (line in s.text.split(Regex("[.!?\\n]"))) {
+        for (line in s.text.split(Regex("(?<=[.!?\\n])"))) {
+            if (line.trimEnd().endsWith("?")) continue // a question states nothing
             val negated = NEGATED.containsMatchIn(line)
             val place = places.firstOrNull { line.contains(it, ignoreCase = true) }
             val plan = plans.filter { tokens(it.text).any(tokens(line).toSet()::contains) }

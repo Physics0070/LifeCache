@@ -122,6 +122,25 @@ class DayTest {
         s.readings.forEach { assertTrue(it.supports.isNotEmpty()) }
     }
 
+    @Test fun questionsAreNotStatements() {
+        val r = reconstruct(listOf(talk(), sig("c", Modality.CHAT, 9, 0, "Is the project presentation cancelled?", "Ravi")))
+        assertTrue(r.claims.none { it.predicate == Predicate.CANCELLED })
+    }
+
+    private val clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-03T06:30:00Z"), Z)
+    private fun ask(q: String, vararg s: Signal) = askDays(q, reconstruct(listOf(gps(full()), *s)), clock, Z)
+
+    @Test fun locationQuestions() {
+        assertEquals(listOf("Home", "College", "Home"), ask("Where did I go last Thursday?")!!.lines.map { it.text.substringAfter("  ").substringBefore(",") })
+        assertTrue("College: 3 h" in ask("How much time did I spend at college last Thursday?")!!.lines.single().text)
+        assertTrue("College" in ask("What is the longest time I spent at a place last Thursday?")!!.lines.single().text)
+        assertTrue(ask("When did I leave home last Thursday?")!!.lines.first().text.startsWith("Left Home"))
+        assertTrue("No recorded evidence" in ask("How long was I at the gym last Thursday?")!!.lines.single().text)
+        assertTrue("No recorded evidence" in ask("Where did I go yesterday?")!!.lines.single().text)
+        assertTrue(ask("Why does LifeCache think the presentation happened?", talk())!!.lines.size >= 2)
+        assertNull(ask("Show all contradictions"))
+    }
+
     @Test fun removingTheCancellationRaisesSupport() {
         val all = listOf(talk(), sig("c", Modality.CHAT, 9, 0, "Project presentation is cancelled", "Ravi"), sig("m", Modality.CHAT, 11, 15, "Your presentation went well", "Asha"))
         fun s(ex: Set<String>) = reconstruct(all, excludedArtifacts = ex).stories.single().readings.first { it.kind == "OCCURRED" }.score

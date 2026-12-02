@@ -23,6 +23,10 @@ data class SignalRow(@PrimaryKey val id: String, val artifactId: String, val sta
 @Entity(tableName = "assertion", primaryKeys = ["contradictionId", "origin"])
 data class AssertionRow(val contradictionId: String, val origin: String, val choice: String, val note: String)
 
+/** A user's name for a place. A label, never evidence. */
+@Entity(tableName = "label", primaryKeys = ["lat", "lon", "origin"])
+data class LabelRow(val lat: Double, val lon: Double, val origin: String, val name: String)
+
 @Dao
 interface LifeDao {
     @Query("SELECT * FROM artifact ORDER BY importedAt, name") suspend fun artifacts(): List<ArtifactRow>
@@ -37,6 +41,10 @@ interface LifeDao {
     @Query("DELETE FROM artifact WHERE id = :id") suspend fun delete(id: String)
     @Query("DELETE FROM artifact") suspend fun deleteArtifacts()
     @Query("DELETE FROM assertion") suspend fun deleteAssertions()
+    @Query("SELECT * FROM label WHERE origin = :origin") suspend fun labels(origin: String): List<LabelRow>
+    @Upsert suspend fun putLabel(l: LabelRow)
+    @Query("DELETE FROM label WHERE origin = :origin AND abs(lat - :lat) < 0.001 AND abs(lon - :lon) < 0.001") suspend fun clearLabel(lat: Double, lon: Double, origin: String)
+    @Query("DELETE FROM label") suspend fun deleteLabels()
 
     /** Content-derived id plus one transaction: importing the same file twice is a no-op. */
     @Transaction
@@ -48,13 +56,18 @@ interface LifeDao {
     }
 }
 
-@Database(entities = [ArtifactRow::class, SignalRow::class, AssertionRow::class], version = 1, exportSchema = false)
+private val V2 = object : androidx.room.migration.Migration(1, 2) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) =
+        db.execSQL("CREATE TABLE IF NOT EXISTS `label` (`lat` REAL NOT NULL, `lon` REAL NOT NULL, `origin` TEXT NOT NULL, `name` TEXT NOT NULL, PRIMARY KEY(`lat`, `lon`, `origin`))")
+}
+
+@Database(entities = [ArtifactRow::class, SignalRow::class, AssertionRow::class, LabelRow::class], version = 2, exportSchema = false)
 abstract class LifeDb : RoomDatabase() {
     abstract fun dao(): LifeDao
     companion object {
         @Volatile private var db: LifeDb? = null
         fun get(c: Context): LifeDb = db ?: synchronized(this) {
-            db ?: Room.databaseBuilder(c.applicationContext, LifeDb::class.java, "life.db").build().also { db = it }
+            db ?: Room.databaseBuilder(c.applicationContext, LifeDb::class.java, "life.db").addMigrations(V2).build().also { db = it }
         }
     }
 }

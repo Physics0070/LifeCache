@@ -8,6 +8,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "src
 os.makedirs(OUT, exist_ok=True)
 random.seed(26)
 HOME, GATE, HALL, CAFE = (18.5000, 73.8000), (18.5175, 73.8465), (18.5200, 73.8500), (18.5226, 73.8524)
+LIB = (18.5172, 73.8531)
 
 
 def write(name, text):
@@ -69,9 +70,11 @@ def move(p, q, a, b):
 stay(HOME, D(8, 20), D(8, 44)); move(HOME, GATE, D(8, 44), D(9, 12)); stay(GATE, D(9, 12), D(9, 30))
 move(GATE, HALL, D(9, 30), D(9, 36)); stay(HALL, D(9, 36), D(9, 40))  # no GPS indoors until 11:14
 move(HALL, CAFE, D(11, 16), D(11, 22)); stay(CAFE, D(11, 22), D(11, 32))
+stay(HALL, D(13, 20), D(14, 10)); move(HALL, LIB, D(14, 10), D(14, 18)); stay(LIB, D(14, 18), D(16, 30))
+move(LIB, HOME, D(16, 30), D(17, 5)); stay(HOME, D(17, 5), D(19, 30))
 trk = "".join(f'<trkpt lat="{a:.6f}" lon="{b:.6f}"><time>{(t - timedelta(hours=5, minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")}</time></trkpt>\n' for t, a, b in pts)
 wp = "".join(f'<wpt lat="{p[0]}" lon="{p[1]}"><name>{n}</name></wpt>\n' for n, p in
-             (("Home", HOME), ("Campus Gate", GATE), ("Main Auditorium", HALL), ("Campus Cafe", CAFE)))
+             (("Home", HOME), ("Campus Gate", GATE), ("Main Auditorium", HALL), ("Campus Cafe", CAFE), ("Library", LIB)))
 write("morning.gpx", f'<?xml version="1.0"?>\n<gpx version="1.1" creator="LifeCache sample">\n{wp}<trk><trkseg>\n{trk}</trkseg></trk></gpx>\n')
 
 write("calendar.ics", """BEGIN:VCALENDAR
@@ -138,4 +141,11 @@ image("DSC_0014.jpg", ["STAGE LEFT"], D(13, 5), camera="OldCam", bg="#2f5a5a")
 image("Screenshot_0952.png", ["Slide 4 of 12", "Capstone Presentation"], D(9, 52), camera="Phone", size=(900, 1600))
 image("Screenshot_1425.png", ["Ticket 8841", "Platform 2"], D(14, 25), camera="Phone", size=(900, 1600), bg="#20304a")
 image("no-metadata.jpg", ["GROUP PHOTO"], None)
+UP = os.path.join(OUT, "..", "sample-update")
+os.makedirs(UP, exist_ok=True)
+with open(os.path.join(UP, "late-message.txt"), "w", encoding="utf-8", newline="\n") as f:
+    f.write("""26/11/2026, 09:50 - Coordinator: Capstone Presentation starts at 10:30
+26/11/2026, 11:15 - Ravi: Your presentation went well
+26/11/2026, 12:40 - Prof Rao: Notice board says Capstone Presentation cancelled
+""")
 print(len(os.listdir(OUT)), "artifacts in", os.path.normpath(OUT))

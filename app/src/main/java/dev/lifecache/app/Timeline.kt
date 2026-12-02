@@ -53,7 +53,7 @@ fun LifeTheme(content: @Composable () -> Unit) =
     MaterialTheme(if (isSystemInDarkTheme()) Dark else Light) { Surface(Modifier.fillMaxSize(), content = content) }
 
 @Composable
-private fun tone(s: Status): Color {
+fun tone(s: Status): Color {
     val d = isSystemInDarkTheme()
     return when (s) {
         Status.OBSERVED -> if (d) Color(0xFF8ED1B5) else Color(0xFF1B4D3E)
@@ -63,7 +63,7 @@ private fun tone(s: Status): Color {
     }
 }
 
-private fun word(e: Event) = when (e.status) {
+fun word(e: Event) = when (e.status) {
     Status.OBSERVED -> if (e.isPlan) "Scheduled" else "Recorded"
     Status.INFERRED -> "Inferred"
     Status.CONFLICTING -> "Sources disagree"
@@ -87,7 +87,7 @@ fun Fact(k: String, v: String) = Row(Modifier.fillMaxWidth().padding(vertical = 
 }
 
 @Composable
-private fun Back(title: String, onBack: () -> Unit) = Column {
+fun Back(title: String, onBack: () -> Unit) = Column {
     TextButton(onBack, contentPadding = PaddingValues(0.dp)) { Text("‹ Back") }
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
 }
@@ -109,7 +109,7 @@ private fun Rail(s: Status, modifier: Modifier) {
 }
 
 @Composable
-private fun EventRow(e: Event, snippet: String?, z: ZoneId, evidenceOnly: Boolean, onClick: () -> Unit) {
+fun EventRow(e: Event, snippet: String?, z: ZoneId, evidenceOnly: Boolean, onClick: () -> Unit) {
     val hidden = evidenceOnly && e.status == Status.INFERRED
     val shown = if (hidden) Status.UNKNOWN else e.status
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clickable(enabled = !hidden, onClickLabel = "Show evidence", onClick = onClick).padding(vertical = 2.dp)) {
@@ -171,20 +171,27 @@ private fun CoverageBar(events: List<Event>, evidenceOnly: Boolean) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TimelineScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onWhatIf: () -> Unit) {
+fun TimelineScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onWhatIf: () -> Unit, onXRay: (String) -> Unit) {
     val a = s.answer ?: return
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(contentPadding = PaddingValues(24.dp, 8.dp, 24.dp, 32.dp)) {
         item {
             Back(s.question) { vm.closeAnswer() }
-            Text("Understood as: ${a.interpretation}", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (s.dayAnswer == null) Text("Understood as: ${a.interpretation}", Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
+            if (s.dayAnswer == null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (a.query.topic.isNotEmpty()) AssistChip({ vm.editQuery { it.copy(topic = emptySet()) } }, { Text("Remove topic") })
                 if (a.query.date != null) AssistChip({ vm.editQuery { it.copy(date = it.date?.minusDays(1)) } }, { Text("Day before") })
                 if (a.query.date != null) AssistChip({ vm.editQuery { it.copy(date = null) } }, { Text("Any day") })
             }
             if (s.removed.isNotEmpty()) Text("What-if view: ${s.removed.size} source(s) temporarily ignored", color = MaterialTheme.colorScheme.error)
             Spacer(Modifier.height(12.dp))
+            s.dayAnswer?.let { da ->
+                Text(da.interpretation, style = MaterialTheme.typography.labelLarge)
+                da.lines.forEach { l ->
+                    Text(l.text, Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = l.eventId != null, onClickLabel = "Show evidence") { open = l.eventId }.padding(vertical = 10.dp), style = MaterialTheme.typography.titleMedium)
+                }
+                return@item
+            }
             Summary(a.events, vm.zone, s.evidenceOnly) { open = it }
             CoverageBar(a.events, s.evidenceOnly)
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -202,25 +209,26 @@ fun TimelineScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onWha
             a.message?.let { Text(it, Modifier.padding(vertical = 24.dp)) }
             Spacer(Modifier.height(12.dp))
         }
-        items(a.events, key = { it.id }) { e ->
+        items(if (s.dayAnswer != null) emptyList() else a.events, key = { it.id }) { e ->
             val snippet = e.claimIds.singleOrNull()?.takeIf { !e.isPlan && !it.contains(":AT:") }
                 ?.let { id -> s.rec?.claims?.firstOrNull { it.id == id }?.value?.trim()?.replace('\n', ' ') }
                 ?.takeIf { it.isNotBlank() && it !in e.title }
             EventRow(e, snippet, vm.zone, s.evidenceOnly) { open = e.id }
         }
     }
-    s.rec?.events?.firstOrNull { it.id == open }?.let { EvidenceSheet(it, s, vm) { open = null } }
+    s.rec?.events?.firstOrNull { it.id == open }?.let { EvidenceSheet(it, s, vm, { id -> open = null; onXRay(id) }) { open = null } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EvidenceSheet(e: Event, s: UiState, vm: LifeViewModel, onClose: () -> Unit) {
+fun EvidenceSheet(e: Event, s: UiState, vm: LifeViewModel, onXRay: (String) -> Unit, onClose: () -> Unit) {
     val rec = s.rec ?: return
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(clockText(e.span, vm.zone), fontFamily = FontFamily.Monospace)
             Text(e.title, style = MaterialTheme.typography.headlineSmall)
             Text(word(e), color = tone(e.status), fontWeight = FontWeight.Bold)
+            OutlinedButton({ onXRay(e.id) }, Modifier.heightIn(min = 48.dp)) { Text("Open Memory X-Ray") }
             Heading("Why does LifeCache think this?")
             Text(e.explanation)
             e.rule?.let { Fact("Inference rule", it.lowercase().replace('_', ' ')) }
