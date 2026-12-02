@@ -3,7 +3,7 @@
 SNH'26 · App Development · SNH-AD-05 Personal Experience Reconstruction Engine
 
 LifeCache is a native Android app that turns photos, screenshots, calendar entries, GPS tracks, chats,
-notes and app activity into a timeline in which **every line opens its evidence**. It separates what was
+notes and app activity into a timeline in which **every line opens its evidence**. It draws your day as places, travel and missing time. It separates what was
 recorded, what is inferred, where sources disagree, and what nobody recorded. Everything runs on the device.
 
 | Timeline | Evidence | What if this were wrong? | Conflicts |
@@ -21,6 +21,10 @@ The screenshots use invented sample data on an Android emulator.
 - **Clock repair.** A wrong camera clock is corrected only when geotagged photos agree on one unambiguous
   offset against GPS. The original time is kept.
 - **Unknown stays unknown.**
+
+- **A day that adds up.** Time at places, travelling and not recorded always equals the recorded window.
+- **Plan readings.** Took place, cancelled, rescheduled, elsewhere or unknown, each with its own evidence.
+- **Memory X-Ray and Reality Diff.** See which item matters most, and what a new import changed.
 
 ## Requirement matrix
 | Requirement | Code (`engine/src/main/kotlin/dev/lifecache/engine`) | Check | Screen |
@@ -55,12 +59,14 @@ gradlew :evaluation:run --args=report
 The release build is signed with the local debug key so it can be installed for judging. It is not a Play Store key.
 
 ## Evaluation and limits
-See [EVALUATION.md](docs/EVALUATION.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
+See [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EVALUATION.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), [DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
 **lost** to the time-only baseline and the redesign that followed.
 - Data is synthetic and authored with the project; it does not show real-world accuracy.
 - Tested on one API 35 emulator. Not tested on a physical phone or with TalkBack.
 - Voice notes are imported transcripts; LifeCache does not transcribe audio.
 - Sample app activity is an imported file, not live usage history.
+- The map is an offline sketch without streets. Location is recorded only while the app is open.
+- With samples 10 minutes apart, dwell error averaged about 20 minutes.
 - Text rules are keyword based and English only. Support scores are not probabilities.
 - A content hash shows a file is unchanged since import, not that it is truthful.
 

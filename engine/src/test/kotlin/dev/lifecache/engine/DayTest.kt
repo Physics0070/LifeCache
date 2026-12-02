@@ -63,6 +63,16 @@ class DayTest {
         assertTrue(d.metres < 2 * haversine(home, college) + 600)
     }
 
+    @Test fun staleFirstOrLastFixIsNotTravel() {
+        val far = Geo(37.42, -122.08, 5.0)
+        val clean = day(full()).metres
+        assertEquals(clean, day(listOf(TrackPoint(at(7, 59), far)) + full()).metres, 1.0)
+        assertEquals(clean, day(full() + TrackPoint(at(13, 1), far)).metres, 1.0)
+        val two = day(listOf(TrackPoint(at(8, 0), far), TrackPoint(at(8, 1), home)))
+        assertEquals(0.0, two.metres)
+        assertEquals(two.total, two.unobserved)
+    }
+
     @Test fun sparseArrivalIsAnInterval() {
         val d = day(stay(home, at(8, 0), at(8, 30)) + stay(college, at(9, 30), at(10, 0)))
         assertEquals(Span(at(8, 30), at(9, 30)), d.visits[1].arrival)

@@ -46,10 +46,12 @@ private fun palette(): List<Color> = if (androidx.compose.foundation.isSystemInD
     listOf(Color(0xFF8ED1B5), Color(0xFF9DB7F5), Color(0xFFE9BC6B), Color(0xFFE3A0C2), Color(0xFFB7C97A), Color(0xFF8FC9DB))
 else listOf(Color(0xFF1B4D3E), Color(0xFF2F4FA3), Color(0xFF8A5200), Color(0xFF8A2B5C), Color(0xFF52640F), Color(0xFF0F5F75))
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TodayScreen(s: UiState, vm: LifeViewModel, onImport: () -> Unit, onOpen: (String) -> Unit, onConflicts: () -> Unit) {
     val d = s.day
     var open by rememberSaveable { mutableStateOf<String?>(null) }
+    if (d == null && s.busy != null) return // the progress bar above already says what is happening
     if (d == null) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Nothing recorded yet", style = MaterialTheme.typography.headlineMedium)
@@ -70,7 +72,7 @@ fun TodayScreen(s: UiState, vm: LifeViewModel, onImport: () -> Unit, onOpen: (St
                 Text(d.date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
                 IconButton({ vm.showDay(s.days[i + 1]) }, enabled = i in 0 until s.days.lastIndex) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next recorded day") }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            FlowRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Figure("${names.size}", if (names.size == 1) "place" else "places")
                 Figure(distanceText(d.metres), "travelled")
                 Figure(durationText(d.stationary), "at places")
@@ -152,7 +154,7 @@ private fun DayMap(d: DayReport, colour: (String) -> Color, onTap: (String) -> U
         val sc = minOf((w - 2 * pad) / (maxX - minX).coerceAtLeast(1e-4), (h - 2 * pad) / (maxY - minY).coerceAtLeast(1e-4))
         return Offset((w / 2 + (g.lon * k - (minX + maxX) / 2) * sc).toFloat(), (h / 2 - (g.lat - (minY + maxY) / 2) * sc).toFloat())
     }
-    val room = with(density) { 60.dp.toPx() }
+    val room = with(density) { 74.dp.toPx() }
     /** Markers that would overlap are pushed apart; a thin line leads back to the true position. */
     fun markers(w: Float, h: Float): Map<String, Offset> {
         val names = d.visits.distinctBy { it.name }.filter { v -> !zoomed || !canZoom || v.geo in busy }
@@ -177,7 +179,7 @@ private fun DayMap(d: DayReport, colour: (String) -> Color, onTap: (String) -> U
         Column {
             if (canZoom) TextButton({ zoomed = !zoomed }, Modifier.align(Alignment.End)) { Text(if (zoomed) "Whole day" else "Zoom to busy area") }
             Canvas(Modifier.fillMaxWidth().height(280.dp)
-                .semantics { contentDescription = "Route map: " + d.visits.joinToString(", then ") { "${it.number} ${it.name}" } + ". The same stops are listed below." }
+                .semantics { contentDescription = (if (d.visits.isEmpty()) "Route map with no stops" else "Route map: ") + d.visits.joinToString(", then ") { "${it.number} ${it.name}" } + ". The same stops are listed below." }
                 .clipToBounds()
                 .pointerInput(d, zoomed) {
                     detectTapGestures { t ->

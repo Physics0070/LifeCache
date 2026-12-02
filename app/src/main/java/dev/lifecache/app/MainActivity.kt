@@ -68,7 +68,7 @@ private fun App(vm: LifeViewModel = viewModel()) {
         bottomBar = {
             NavigationBar {
                 listOf("Today" to Icons.Default.Place, "Timeline" to Icons.AutoMirrored.Filled.List, "Explore" to Icons.Default.Search, "Vault" to Icons.Default.Lock).forEachIndexed { i, (t, ic) ->
-                    NavigationBarItem(tab == i, { tab = i; sub = "" }, { Icon(ic, null) }, label = { Text(t) })
+                    NavigationBarItem(tab == i, { tab = i; sub = "" }, { Icon(ic, null) }, label = { Text(t, maxLines = 1, softWrap = false) })
                 }
             }
         },
@@ -85,7 +85,7 @@ private fun App(vm: LifeViewModel = viewModel()) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(it, Modifier.padding(20.dp, 8.dp), style = MaterialTheme.typography.bodySmall)
             }
-            if (s.removed.isNotEmpty() && sub != "whatif") Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
+            if (s.removed.isNotEmpty() && sub != "whatif") Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(20.dp, 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Experiment: ${s.removed.size} source(s) ignored", Modifier.weight(1f))
                     TextButton({ vm.restore() }) { Text("Restore") }

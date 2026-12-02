@@ -4,6 +4,8 @@
 |---|---|---|
 | Can it upload data? | The APK requests no INTERNET permission | `aapt2 dump permissions app-release.apk` |
 | What can it read? | Files the user picks; device calendar only after permission | Import screen |
+| Location? | GPS only while the app is open and you pressed Start; a bar shows it; leaving the app stops it | Vault |
+| Map requests? | None; the map is drawn on the phone | Airplane mode |
 | Background collection? | None | No service or receiver of its own collects data |
 | Cloud backup? | Disabled in the manifest | `allowBackup=false`, data extraction rules |
 | Where is data stored? | App-private storage and a Room database | Privacy screen |

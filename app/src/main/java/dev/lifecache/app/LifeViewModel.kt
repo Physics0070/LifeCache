@@ -132,6 +132,11 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
             _s.update { it.copy(removed = if (id in it.removed) it.removed - set else it.removed + set) }
         }
     }
+    /** Ignore or use every item of one type. */
+    fun toggleType(modality: String) = work(null) {
+        val ids = _s.value.scoped.filter { it.modality == modality }.map { it.id }.toSet()
+        _s.update { it.copy(removed = if (it.removed.containsAll(ids)) it.removed - ids else it.removed + ids) }
+    }
     fun restore() { _s.update { it.copy(removed = emptySet()) }; work(null) {} }
     fun resolve(id: String, choice: Choice, note: String = "") = work(null) { dao.putAssertion(AssertionRow(id, origin, choice.name, note)) }
     fun showDay(d: java.time.LocalDate) = _s.update { it.copy(day = it.rec?.let { r -> dayReport(r, d, zone) }) }

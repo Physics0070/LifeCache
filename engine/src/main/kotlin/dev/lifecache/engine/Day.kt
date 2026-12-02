@@ -39,7 +39,11 @@ fun cleanTrack(raw: List<TrackPoint>, cfg: EngineConfig): List<TrackPoint> {
     }.sortedWith(compareBy({ it.time }, { it.geo.accuracyM })).distinctBy { it.time }
     fun speed(a: TrackPoint, b: TrackPoint) = haversine(a.geo, b.geo) / ((b.time - a.time) / 1000.0)
     return ok.filterIndexed { i, p ->
-        i == 0 || i == ok.lastIndex || speed(ok[i - 1], p) <= cfg.maxSpeedMps || speed(p, ok[i + 1]) <= cfg.maxSpeedMps
+        // At either end there is one neighbour, so the end sample goes only when the rest of the track is plausible.
+        if (ok.size < 3) true
+        else if (i == 0) speed(p, ok[1]) <= cfg.maxSpeedMps || speed(ok[1], ok[2]) > cfg.maxSpeedMps
+        else if (i == ok.lastIndex) speed(ok[i - 1], p) <= cfg.maxSpeedMps || speed(ok[i - 2], ok[i - 1]) > cfg.maxSpeedMps
+        else speed(ok[i - 1], p) <= cfg.maxSpeedMps || speed(p, ok[i + 1]) <= cfg.maxSpeedMps
     }
 }
 
@@ -90,7 +94,7 @@ fun dayReport(r: Reconstruction, date: LocalDate, zone: ZoneId, cfg: EngineConfi
             val inside = visits.any { it.span.start <= a.time && b.time <= it.span.end }
             when {
                 inside -> close()
-                b.time - a.time > cfg.trackBreakMs -> { close(); gaps += Span(a.time, b.time) }
+                b.time - a.time > cfg.trackBreakMs || haversine(a.geo, b.geo) / ((b.time - a.time) / 1000.0) > cfg.maxSpeedMps -> { close(); gaps += Span(a.time, b.time) }
                 else -> { if (path.isEmpty()) path += a; path += b }
             }
         }

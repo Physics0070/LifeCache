@@ -344,12 +344,13 @@ fun ConflictScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WhatIfScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
     LazyColumn(contentPadding = PaddingValues(24.dp, 8.dp, 24.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item {
             Back("What if this were wrong?", onBack)
-            Text("Ignore a source and the same engine rebuilds the day without it. Nothing is deleted.")
+            Text("This is an experiment. Ignore a source and the same engine rebuilds the day without it. Nothing is deleted.")
             if (s.removed.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 Button({ vm.restore() }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Restore all evidence") }
@@ -364,6 +365,15 @@ fun WhatIfScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
                     fun d(e: Event?) = e?.let { word(it) + (it.score?.let { b -> " ${b.score}" } ?: "") }
                     Text("Before: ${d(c.before) ?: "not present"}")
                     Text("Without it: ${d(c.after) ?: "disappears"}", color = tone(c.after?.status ?: Status.UNKNOWN), fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        item {
+            Heading("Ignore a whole type")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.scoped.groupBy { it.modality }.forEach { (m, l) ->
+                    val off = s.removed.containsAll(l.map { it.id })
+                    FilterChip(off, { vm.toggleType(m) }, { Text("${m.lowercase()} (${l.size})") })
                 }
             }
         }
