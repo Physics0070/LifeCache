@@ -140,12 +140,17 @@ private fun parseDocument(text: String, art: String, name: String, zone: ZoneId,
         span, zone, if (stated != null) 5 * MIN else 60 * MIN, "doc:$art", name)
 }
 
-/** EXIF times have no zone unless an offset is stored; file modification time is never used for photos. */
-fun photoSignal(art: String, name: String, exifTime: String?, offset: String?, geo: Geo?, ocr: String, camera: String?, screenshot: Boolean, zone: ZoneId): Signal {
+/**
+ * EXIF times have no zone unless an offset is stored. Photos never use file times. Screenshots carry no EXIF time,
+ * so they may use the time Android's media library reports, with ten minutes of uncertainty and a note saying so.
+ */
+fun photoSignal(art: String, name: String, exifTime: String?, offset: String?, geo: Geo?, ocr: String, camera: String?, screenshot: Boolean, zone: ZoneId, libraryTime: Long? = null): Signal {
     val z = offset?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: zone
     val span = exifTime?.let {
         runCatching { localToSpan(LocalDateTime.parse(it, DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")), z) }.getOrNull()
     }
-    return Signal("$art:0", art, if (screenshot) Modality.SCREENSHOT else Modality.PHOTO, ocr, exifTime, span, zone.id,
-        if (offset != null) 1000 else MIN, "camera:${camera ?: "unknown"}", geo = geo, provenance = name)
+    val fallback = libraryTime?.takeIf { span == null && screenshot && it > 0 }?.let { Span(it, it) }
+    return Signal("$art:0", art, if (screenshot) Modality.SCREENSHOT else Modality.PHOTO, ocr, exifTime ?: fallback?.let { Instant.ofEpochMilli(it.start).toString() }, span ?: fallback, zone.id,
+        if (fallback != null) 10 * MIN else if (offset != null) 1000 else MIN, "camera:${camera ?: "unknown"}", geo = geo,
+        provenance = if (fallback != null) "$name (time from Android media library)" else name)
 }

@@ -29,6 +29,13 @@ class IngestTest {
         assertFailsWith<BadFile> { p("x.txt", "a\u0000b") }
     }
 
+    @Test fun onlyScreenshotsMayUseLibraryTime() {
+        val shot = photoSignal("a", "1.png", null, null, null, "x", null, true, z, 1000L)
+        assertEquals(Span(1000, 1000), shot.span)
+        assertTrue("media library" in shot.provenance && shot.uncertaintyMs == 10 * MIN)
+        assertNull(photoSignal("a", "1.jpg", null, null, null, "x", null, false, z, 1000L).span)
+    }
+
     @Test fun documentWithoutAnyDateIsUndated() = assertNull(p("n.md", "# idea").second.single().span)
 
     /** The text half of the real sample day, end to end. OCR and EXIF are exercised on the emulator. */

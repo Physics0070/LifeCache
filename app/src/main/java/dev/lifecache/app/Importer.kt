@@ -33,6 +33,7 @@ class Importer(private val c: Context, private val dao: LifeDao) {
                 if (q.moveToFirst()) {
                     q.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = q.getString(it) ?: name }
                     q.getColumnIndex("last_modified").takeIf { it >= 0 }?.let { modified = q.getLong(it) }
+                    q.getColumnIndex("datetaken").takeIf { it >= 0 }?.let { if (q.getLong(it) > 0) modified = q.getLong(it) }
                 }
             }
             val bytes = c.contentResolver.openInputStream(uri)?.use { s ->
@@ -67,7 +68,7 @@ class Importer(private val c: Context, private val dao: LifeDao) {
         val image = mime.startsWith("image/") || name.substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp")
         file(id).writeBytes(bytes)
         try {
-            val (modality, signals) = if (image) image(id, name, zone) else parseText(name, bytes, id, zone, modified)
+            val (modality, signals) = if (image) image(id, name, mime, zone, modified) else parseText(name, bytes, id, zone, modified)
             val ms = (System.nanoTime() - t0) / 1_000_000
             val note = if (signals.any { it.span == null }) "Undated" else "OK"
             dao.add(ArtifactRow(id, modality.name, name, mime, hash, origin.name, System.currentTimeMillis(), note, bytes.size.toLong(), ms),
@@ -79,14 +80,16 @@ class Importer(private val c: Context, private val dao: LifeDao) {
         }
     }
 
-    private suspend fun image(id: String, name: String, zone: ZoneId): Pair<Modality, List<Signal>> {
+    private suspend fun image(id: String, name: String, mime: String, zone: ZoneId, libraryTime: Long?): Pair<Modality, List<Signal>> {
         val f = file(id)
         val exif = ExifInterface(f)
         val ocr = ocr(f)
-        val shot = name.contains("screenshot", ignoreCase = true)
+        // The photo picker hides real names, so a PNG with no camera recorded is treated as a screenshot.
+        val shot = name.contains("screenshot", ignoreCase = true) ||
+            ((mime == "image/png" || name.endsWith(".png", true)) && exif.getAttribute(ExifInterface.TAG_MODEL) == null)
         val geo = exif.latLong?.let { Geo(it[0], it[1], 20.0) }
         val s = photoSignal(id, name, exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL), exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL),
-            geo, ocr, exif.getAttribute(ExifInterface.TAG_MODEL), shot, zone)
+            geo, ocr, exif.getAttribute(ExifInterface.TAG_MODEL), shot, zone, libraryTime)
         return s.modality to listOf(s)
     }
 
