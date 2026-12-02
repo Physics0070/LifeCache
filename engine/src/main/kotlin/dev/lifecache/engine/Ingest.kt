@@ -28,6 +28,7 @@ fun parseText(name: String, bytes: ByteArray, artifactId: String, zone: ZoneId, 
     val lower = name.lowercase()
     return when {
         lower.endsWith(".gpx") -> Modality.GPS to listOf(parseGpx(text, artifactId, name, zone))
+        lower.endsWith(".json") || lower.endsWith(".csv") && !lower.endsWith(".apps.csv") -> Modality.GPS to listOf(parseLocations(text, lower.endsWith(".json"), artifactId, name, zone))
         lower.endsWith(".ics") -> Modality.CALENDAR to parseIcs(text, artifactId, name, zone)
         lower.endsWith(".apps.csv") -> Modality.APP to parseApps(text, artifactId, name, zone)
         lower.endsWith(".transcript.txt") -> Modality.VOICE to listOf(parseTranscript(text, artifactId, name, zone))
@@ -63,6 +64,34 @@ private fun parseGpx(text: String, art: String, name: String, zone: ZoneId): Sig
     val wps = els("wpt").mapNotNull { e -> e.geo()?.let { g -> e.child("name")?.let { Waypoint(it, g) } } }
     return Signal("$art:0", art, Modality.GPS, "", Instant.ofEpochMilli(pts.first().time).toString(), Span(pts.first().time, pts.last().time),
         zone.id, 0, "gps:$art", track = pts, waypoints = wps, provenance = name)
+}
+
+/**
+ * CSV: header time,lat,lon,accuracy (accuracy optional). JSON: an array of flat objects with the same names.
+ * Times are ISO 8601; without an offset they are read in the importer's zone. Bad rows are skipped, not guessed.
+ */
+private fun parseLocations(text: String, json: Boolean, art: String, name: String, zone: ZoneId): Signal {
+    val rows: List<Map<String, String>> = if (json) {
+        Regex("\\{[^{}]*}").findAll(text).map { o ->
+            Regex("\"(\\w+)\"\\s*:\\s*\"?([^\",}]+)\"?").findAll(o.value).associate { it.groupValues[1].lowercase() to it.groupValues[2].trim() }
+        }.toList()
+    } else {
+        val lines = text.lines().filter { it.isNotBlank() }
+        val head = lines.firstOrNull().orEmpty().split(",").map { it.trim().lowercase() }
+        lines.drop(1).map { l -> head.zip(l.split(",").map { it.trim() }).toMap() }
+    }
+    val pts = rows.mapNotNull { r ->
+        val lat = r["lat"]?.toDoubleOrNull()?.takeIf { it in -90.0..90.0 } ?: return@mapNotNull null
+        val lon = r["lon"]?.toDoubleOrNull()?.takeIf { it in -180.0..180.0 } ?: return@mapNotNull null
+        val t = r["time"]?.let { s ->
+            runCatching { OffsetDateTime.parse(s).toInstant().toEpochMilli() }.getOrNull()
+                ?: runCatching { localToSpan(LocalDateTime.parse(s), zone).start }.getOrNull()
+        } ?: return@mapNotNull null
+        TrackPoint(t, Geo(lat, lon, r["accuracy"]?.toDoubleOrNull()?.takeIf { it >= 0 } ?: 30.0))
+    }.sortedBy { it.time }
+    if (pts.isEmpty()) throw BadFile("No usable rows. Expected time, lat and lon")
+    return Signal("$art:0", art, Modality.GPS, "", Instant.ofEpochMilli(pts.first().time).toString(), Span(pts.first().time, pts.last().time),
+        zone.id, 0, "gps:$art", track = pts, provenance = name)
 }
 
 private fun parseIcs(text: String, art: String, name: String, zone: ZoneId): List<Signal> {

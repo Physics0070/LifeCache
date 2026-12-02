@@ -7,12 +7,13 @@ import kotlin.math.roundToInt
 /** The whole product is this pure function: the same evidence always gives the same reconstruction. */
 fun reconstruct(
     input: List<Signal>, assertions: List<UserAssertion> = emptyList(),
-    excludedArtifacts: Set<String> = emptySet(), cfg: EngineConfig = EngineConfig(),
+    excludedArtifacts: Set<String> = emptySet(), cfg: EngineConfig = EngineConfig(), labels: List<Waypoint> = emptyList(),
 ): Reconstruction {
     val kept = input.filter { it.artifactId !in excludedArtifacts }.distinctBy { it.id }.sortedBy { it.id }
+        .map { s -> if (s.track.isEmpty()) s else s.copy(track = cleanTrack(s.track, cfg), waypoints = labels + s.waypoints) }
     val tracks = kept.filter { it.track.isNotEmpty() }
     val track = tracks.flatMap { it.track }.sortedBy { it.time }.distinctBy { it.time }
-    val waypoints = tracks.flatMap { it.waypoints }.distinct()
+    val waypoints = (labels + tracks.flatMap { it.waypoints }).distinct()
     val aligned = alignClocks(kept, cfg)
     val usable = aligned.filter { it.track.isEmpty() } + tracks.flatMap { stays(it, cfg) }
     val (dated, undated) = usable.partition { it.span != null }
@@ -84,7 +85,7 @@ fun reconstruct(
     check(events.filter { it.status == Status.OBSERVED }.all { it.supports.isNotEmpty() }) { "Observed event without evidence" }
     return Reconstruction(
         dated, undated, claims, events.sortedWith(compareBy({ it.span.start }, { it.span.end }, { it.id })),
-        episodes, merges, conflicts, dup,
+        episodes, merges, conflicts, dup, track, stories(claims, byId, assertions, cfg),
     )
 }
 
@@ -217,15 +218,19 @@ fun withCopies(artifactId: String, rec: Reconstruction): Set<String> {
 data class Change(val id: String, val title: String, val before: Event?, val after: Event?)
 
 /** "What if this were wrong?": same engine, less evidence, then a diff. Nothing is scripted or deleted. */
-fun whatIf(input: List<Signal>, assertions: List<UserAssertion>, removed: Set<String>, cfg: EngineConfig = EngineConfig()): Pair<Reconstruction, List<Change>> {
-    val before = reconstruct(input, assertions, cfg = cfg).events.associateBy { it.id }
-    val rec = reconstruct(input, assertions, removed, cfg)
-    val after = rec.events.associateBy { it.id }
+fun whatIf(input: List<Signal>, assertions: List<UserAssertion>, removed: Set<String>, cfg: EngineConfig = EngineConfig(), labels: List<Waypoint> = emptyList()): Pair<Reconstruction, List<Change>> {
+    val rec = reconstruct(input, assertions, removed, cfg, labels)
+    return rec to diffEvents(reconstruct(input, assertions, emptySet(), cfg, labels), rec)
+}
+
+fun diffEvents(x: Reconstruction, y: Reconstruction): List<Change> {
+    val before = x.events.associateBy { it.id }
+    val after = y.events.associateBy { it.id }
     val diff = (before.keys + after.keys).mapNotNull { k ->
         val b = before[k]
         val a = after[k]
-        if (b?.status == a?.status && b?.score?.score == a?.score?.score && b?.title == a?.title) null
+        if (b?.status == a?.status && b?.score?.score == a?.score?.score && b?.title == a?.title && b?.span == a?.span) null
         else Change(k, (a ?: b)!!.title, b, a)
     }
-    return rec to diff.sortedBy { (it.before ?: it.after)!!.span.start }
+    return diff.sortedBy { (it.before ?: it.after)!!.span.start }
 }

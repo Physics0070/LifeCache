@@ -86,6 +86,7 @@ data class Reconstruction(
     val signals: List<Signal>, val undated: List<Signal>, val claims: List<Claim>,
     val events: List<Event>, val episodes: List<Episode>, val merges: List<MergeTrace>,
     val contradictions: List<Contradiction>, val duplicates: Map<String, String>,
+    val track: List<TrackPoint> = emptyList(), val stories: List<Story> = emptyList(),
 )
 
 /** Every tunable number lives here. Changes are logged in docs/ALGORITHMS.md. */
@@ -93,7 +94,8 @@ data class EngineConfig(
     val segmentGapMs: Long = 30 * MIN, val topicLink: Double = .10, val placeVetoM: Double = 500.0,
     val planMarginMs: Long = 15 * MIN, val maxEpisodeMs: Long = 8 * HOUR,
     val gapMs: Long = 20 * MIN, val stayRadiusM: Double = 120.0, val stayMinMs: Long = 8 * MIN,
-    val trackBreakMs: Long = 30 * MIN,
+    val trackBreakMs: Long = 15 * MIN,
+    val maxAccuracyM: Double = 100.0, val maxSpeedMps: Double = 70.0, val placeNameM: Double = 150.0,
     val reliability: Map<Modality, Double> = mapOf(
         Modality.GPS to .90, Modality.PHOTO to .85, Modality.APP to .80, Modality.SCREENSHOT to .75,
         Modality.VOICE to .75, Modality.CHAT to .60, Modality.DOCUMENT to .55, Modality.CALENDAR to .50,

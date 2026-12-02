@@ -79,12 +79,17 @@ fun stays(g: Signal, cfg: EngineConfig): List<Signal> {
     var i = 0
     while (i < pts.size) {
         var j = i
-        while (j + 1 < pts.size && pts[j + 1].time - pts[j].time <= cfg.trackBreakMs &&
-            haversine(pts[i].geo, pts[j + 1].geo) <= cfg.stayRadiusM) j++
+        while (j + 1 < pts.size && pts[j + 1].time - pts[j].time <= cfg.trackBreakMs) {
+            if (haversine(pts[i].geo, pts[j + 1].geo) <= cfg.stayRadiusM) j++
+            // One stray sample does not end a stay if the next sample is back inside.
+            else if (j + 2 < pts.size && pts[j + 2].time - pts[j].time <= cfg.trackBreakMs && haversine(pts[i].geo, pts[j + 2].geo) <= cfg.stayRadiusM) j += 2
+            else break
+        }
         if (pts[j].time - pts[i].time >= cfg.stayMinMs) {
             val seg = pts.subList(i, j + 1)
-            val c = Geo(seg.map { it.geo.lat }.average(), seg.map { it.geo.lon }.average(), seg.maxOf { it.geo.accuracyM })
-            val near = g.waypoints.minByOrNull { haversine(it.geo, c) }?.takeIf { haversine(it.geo, c) <= 150 }
+            val core = seg.filter { haversine(pts[i].geo, it.geo) <= cfg.stayRadiusM }
+            val c = Geo(core.map { it.geo.lat }.average(), core.map { it.geo.lon }.average(), core.maxOf { it.geo.accuracyM })
+            val near = g.waypoints.minByOrNull { haversine(it.geo, c) }?.takeIf { haversine(it.geo, c) <= cfg.placeNameM }
             out += g.copy(
                 id = "${g.id}#stay${out.size}", text = near?.name ?: "", span = Span(pts[i].time, pts[j].time),
                 geo = c, place = near?.name, track = emptyList(), waypoints = emptyList(),
