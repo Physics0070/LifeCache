@@ -7,7 +7,7 @@ private val OWNER = setOf("me", "you", "i")
 private val PRESENCE = Regex("\\b(i'?m|i am|we are|we're|inside|reached|arrived|currently|standing in|here in|here at)\\b", RegexOption.IGNORE_CASE)
 private val RELOCATE = Regex("\\b(moved|shifted|changed|relocated) to\\b", RegexOption.IGNORE_CASE)
 private val CANCEL = Regex("\\bcancel(l)?ed\\b", RegexOption.IGNORE_CASE)
-private val NEGATED = Regex("\\b(not|never|no longer|isn't|wasn't|aren't)\\b", RegexOption.IGNORE_CASE)
+private val NEGATED = Regex("\\b(not|never|no longer|isn't|wasn't|aren't|near|nearby|towards|leaving|left)\\b", RegexOption.IGNORE_CASE)
 private val START = Regex("\\b(?:starts?|begins?|rescheduled|postponed|moved)\\s+(?:at|to)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b", RegexOption.IGNORE_CASE)
 
 /** Turns signals into small typed statements. A calendar entry only ever yields a PLANNED claim. */

@@ -1,0 +1,130 @@
+package dev.lifecache.app
+
+import android.app.Application
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import dev.lifecache.engine.*
+import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+data class UiState(
+    val ready: Boolean = false, val onboarded: Boolean = false, val sample: Boolean = true,
+    val artifacts: List<ArtifactRow> = emptyList(), val rec: Reconstruction? = null, val recMs: Long = 0,
+    val question: String = "", val answer: Answer? = null, val recent: List<String> = emptyList(),
+    val evidenceOnly: Boolean = false, val removed: Set<String> = emptySet(), val changes: List<Change> = emptyList(),
+    val busy: String? = null, val results: List<ImportResult> = emptyList(), val dbBytes: Long = 0, val hasNetwork: Boolean = false,
+) {
+    val scoped get() = artifacts.filter { (it.origin == Origin.SAMPLE.name) == sample }
+}
+
+class LifeViewModel(app: Application) : AndroidViewModel(app) {
+    private val dao = LifeDb.get(app).dao()
+    private val importer = Importer(app, dao)
+    private val prefs = app.getSharedPreferences("ui", 0)
+    private val lock = Mutex()
+    private var signals = emptyList<Signal>()
+    private var assertions = emptyList<UserAssertion>()
+    private val _s = MutableStateFlow(UiState())
+    val state = _s.asStateFlow()
+
+    val zone: ZoneId get() = if (_s.value.sample) ZoneId.of("Asia/Kolkata") else ZoneId.systemDefault()
+    val clock: Clock get() = if (_s.value.sample) Clock.fixed(Instant.parse("2026-12-03T06:30:00Z"), zone) else Clock.system(zone)
+    private val origin get() = if (_s.value.sample) "SAMPLE" else "REAL"
+
+    init {
+        _s.update { it.copy(sample = prefs.getBoolean("sample", true), onboarded = prefs.getBoolean("onboarded", false)) }
+        work(null) {}
+    }
+
+    fun file(id: String): File = importer.file(id)
+    fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply(); _s.update { it.copy(onboarded = true) } }
+
+    /** All writes run one at a time, then everything shown is recomputed from stored evidence. */
+    private fun work(label: String?, block: suspend () -> Unit) = viewModelScope.launch {
+        lock.withLock {
+            _s.update { it.copy(busy = label) }
+            try { block() } finally { refresh(); _s.update { it.copy(busy = null, ready = true) } }
+        }
+    }
+
+    private suspend fun refresh() = withContext(Dispatchers.Default) {
+        val st = _s.value
+        signals = dao.signals(st.sample).map { it.toSignal() }
+        assertions = dao.assertions(origin).map { UserAssertion(it.contradictionId, Choice.valueOf(it.choice), it.note) }
+        val arts = dao.artifacts()
+        val t0 = System.nanoTime()
+        val removed = st.removed intersect arts.map { it.id }.toSet()
+        val (rec, diff) = if (removed.isEmpty()) reconstruct(signals, assertions) to emptyList() else whatIf(signals, assertions, removed)
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        val ctx = getApplication<Application>()
+        val db = ctx.getDatabasePath("life.db").parentFile?.listFiles()?.filter { it.name.startsWith("life.db") }?.sumOf { it.length() } ?: 0
+        val net = ctx.packageManager.getPackageInfo(ctx.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
+            .contains("android.permission.INTERNET")
+        _s.update {
+            it.copy(artifacts = arts, rec = rec, recMs = ms, changes = diff, removed = removed, dbBytes = db, hasNetwork = net,
+                answer = it.answer?.let { a -> answer(a.query, rec, zone) })
+        }
+    }
+
+    fun ask(q: String) {
+        val rec = _s.value.rec ?: return
+        if (q.isBlank()) return
+        val a = answer(parseQuery(q, clock), rec, zone)
+        _s.update { it.copy(question = q, answer = a, recent = (listOf(q) + it.recent).distinct().take(4)) }
+    }
+
+    /** Lets the user correct how the question was understood. */
+    fun editQuery(change: (dev.lifecache.engine.Query) -> dev.lifecache.engine.Query) = _s.update {
+        val rec = it.rec
+        val a = it.answer
+        if (rec == null || a == null) it else it.copy(answer = answer(change(a.query), rec, zone))
+    }
+
+    fun closeAnswer() = _s.update { it.copy(answer = null, question = "") }
+    fun setEvidenceOnly(on: Boolean) = _s.update { it.copy(evidenceOnly = on) }
+    fun setSample(on: Boolean) {
+        prefs.edit().putBoolean("sample", on).apply()
+        _s.update { it.copy(sample = on, answer = null, question = "", removed = emptySet(), recent = emptyList(), results = emptyList()) }
+        work(null) {}
+    }
+    fun loadSample() {
+        if (!_s.value.sample) setSample(true)
+        work("Reading sample files on this device") { val r = importer.importSample(); _s.update { it.copy(results = r) } }
+    }
+    fun import(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        if (_s.value.sample) setSample(false)
+        work("Importing ${uris.size} file${if (uris.size == 1) "" else "s"}") {
+            val r = uris.map { importer.importUri(it) }
+            _s.update { it.copy(results = r) }
+        }
+    }
+    fun importCalendar() {
+        if (_s.value.sample) setSample(false)
+        work("Reading device calendar") { val r = importer.importCalendar(); _s.update { it.copy(results = listOf(r)) } }
+    }
+    fun note(r: ImportResult) = _s.update { it.copy(results = listOf(r)) }
+    fun toggleRemoved(id: String) {
+        work(null) {
+            val set = withCopies(id, reconstruct(signals))
+            _s.update { it.copy(removed = if (id in it.removed) it.removed - set else it.removed + set) }
+        }
+    }
+    fun restore() { _s.update { it.copy(removed = emptySet()) }; work(null) {} }
+    fun resolve(id: String, choice: Choice, note: String = "") = work(null) { dao.putAssertion(AssertionRow(id, origin, choice.name, note)) }
+    fun undo(id: String) = work(null) { dao.undo(id, origin) }
+    fun delete(id: String) = work("Deleting") { importer.delete(id) }
+    fun deleteAll() = work("Deleting everything") { importer.deleteAll(); _s.update { it.copy(answer = null, results = emptyList(), removed = emptySet()) } }
+}

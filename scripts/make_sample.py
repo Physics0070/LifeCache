@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "src", "main", "assets", "sample")
 os.makedirs(OUT, exist_ok=True)
 random.seed(26)
-HOME, GATE, HALL, CAFE = (18.5000, 73.8000), (18.5196, 73.8490), (18.5200, 73.8500), (18.5226, 73.8524)
+HOME, GATE, HALL, CAFE = (18.5000, 73.8000), (18.5175, 73.8465), (18.5200, 73.8500), (18.5226, 73.8524)
 
 
 def write(name, text):
@@ -37,7 +37,7 @@ def image(name, lines, when=None, geo=None, bg="#31424f", fg="#ffffff", camera="
     d.rectangle((0, int(h * .72), w, h), fill="#5b4636")
     d.rounded_rectangle((90, 150, w - 90, 150 + 150 * len(lines) + 50), 24, fill="#16202a", outline="#d8d2c4", width=6)
     for i, t in enumerate(lines):
-        d.text((150, 190 + 150 * i), t, font=font(88), fill=fg)
+        d.text((150, 190 + 150 * i), t, font=font(72), fill=fg)
     ex = Image.Exif()
     if when:
         ex[0x010F] = camera
@@ -67,7 +67,8 @@ def move(p, q, a, b):
         f = i / n
         pts.append((a + timedelta(minutes=i), p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1])))
 stay(HOME, D(8, 20), D(8, 44)); move(HOME, GATE, D(8, 44), D(9, 12)); stay(GATE, D(9, 12), D(9, 30))
-move(GATE, HALL, D(9, 30), D(9, 36)); stay(HALL, D(9, 36), D(11, 16)); move(HALL, CAFE, D(11, 16), D(11, 22)); stay(CAFE, D(11, 22), D(11, 32))
+move(GATE, HALL, D(9, 30), D(9, 36)); stay(HALL, D(9, 36), D(9, 40))  # no GPS indoors until 11:14
+move(HALL, CAFE, D(11, 16), D(11, 22)); stay(CAFE, D(11, 22), D(11, 32))
 trk = "".join(f'<trkpt lat="{a:.6f}" lon="{b:.6f}"><time>{(t - timedelta(hours=5, minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")}</time></trkpt>\n' for t, a, b in pts)
 wp = "".join(f'<wpt lat="{p[0]}" lon="{p[1]}"><name>{n}</name></wpt>\n' for n, p in
              (("Home", HOME), ("Campus Gate", GATE), ("Main Auditorium", HALL), ("Campus Cafe", CAFE)))
@@ -128,12 +129,12 @@ write("undated-idea.md", "# Idea\nAsk the Capstone panel about testing.\n")
 image("IMG_0921.jpg", ["CAMPUS GATE"], D(9, 21), GATE)
 image("IMG_1021.jpg", ["MAIN AUDITORIUM", "Capstone Presentation"], D(10, 21))
 image("IMG_1021_copy.jpg", ["MAIN AUDITORIUM", "Capstone Presentation"], D(10, 21), bg="#31424e", camera="Forwarded")
-image("IMG_1048.jpg", ["CAPSTONE", "Question Round"], D(10, 48), HALL)
+image("IMG_1048.jpg", ["CAPSTONE", "Question Round"], D(10, 48))
 image("IMG_1125.jpg", ["CAMPUS CAFE", "Order 42"], D(11, 25), CAFE, bg="#4a5a3c")
 # Second camera with a clock three hours ahead of reality.
 image("DSC_0012.jpg", ["SCHOOL OF", "ENGINEERING"], D(11, 58), (HOME[0] + .5 * (GATE[0] - HOME[0]), HOME[1] + .5 * (GATE[1] - HOME[1])), camera="OldCam", bg="#6a4b3a")
 image("DSC_0013.jpg", ["POSTER WALL"], D(12, 20), GATE, camera="OldCam", bg="#58406a")
-image("DSC_0014.jpg", ["STAGE LEFT"], D(13, 5), HALL, camera="OldCam", bg="#2f5a5a")
+image("DSC_0014.jpg", ["STAGE LEFT"], D(13, 5), camera="OldCam", bg="#2f5a5a")
 image("Screenshot_0952.png", ["Slide 4 of 12", "Capstone Presentation"], D(9, 52), camera="Phone", size=(900, 1600))
 image("Screenshot_1425.png", ["Ticket 8841", "Platform 2"], D(14, 25), camera="Phone", size=(900, 1600), bg="#20304a")
 image("no-metadata.jpg", ["GROUP PHOTO"], None)

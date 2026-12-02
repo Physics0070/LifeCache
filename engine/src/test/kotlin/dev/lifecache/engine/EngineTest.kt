@@ -64,6 +64,16 @@ class EngineTest {
         assertNotNull(out.first().adjustmentReason)
     }
 
+    @Test fun badCameraClockDoesNotPenaliseGps() {
+        val late = listOf(
+            sig("p1", Modality.PHOTO, 11, 55, "a", src = "cam", geo = between(3)),
+            sig("p2", Modality.PHOTO, 11, 37, "b", src = "cam", geo = home),
+        )
+        val r = reconstruct(listOf(track()) + late)
+        assertTrue(r.contradictions.any { it.type == ConflictType.TEMPORAL })
+        assertEquals(0, r.ev("at:home").score!!.penalty)
+    }
+
     @Test fun noCorrectionFromOnePhoto() {
         val one = sig("p1", Modality.PHOTO, 14, 0, "a", src = "cam", geo = home)
         assertEquals(0, alignClocks(listOf(track(), one), EngineConfig()).last().adjustmentMs)
@@ -144,6 +154,7 @@ class EngineTest {
         val r = reconstruct(
             listOf(
                 stub(), sig("v", Modality.VOICE, 10, 0, "We are not in the Main Auditorium"),
+                sig("n", Modality.VOICE, 9, 0, "Reached campus, I am near Main Auditorium"),
                 sig("c", Modality.CHAT, 10, 5, "I am in the Main Auditorium", sender = "Asha"),
             ),
         )
@@ -157,7 +168,26 @@ class EngineTest {
 
     @Test fun unexplainedGapStaysUnknown() {
         val r = reconstruct(listOf(sig("a", Modality.APP, 14, 0, "Notes"), sig("b", Modality.CHAT, 15, 0, "hello", sender = "Asha")))
-        assertEquals(Status.UNKNOWN, r.ev("gap:").status)
+        assertEquals(Status.UNKNOWN, r.ev("unknown:").status)
+    }
+
+    @Test fun transitIsNotInferredAcrossALongGpsOutage() {
+        fun gps(resume: Int) = track().let { t ->
+            val pts = (0..10).map { TrackPoint(at(9, 0) + it * MIN, home) } + (0..10).map { TrackPoint(at(resume, 0) + it * MIN, campus) }
+            t.copy(track = pts, span = Span(pts.first().time, pts.last().time))
+        }
+        val acts = listOf(sig("a", Modality.APP, 9, 12, "Notes"), sig("b", Modality.APP, 9, 58, "Music"))
+        assertTrue(reconstruct(acts + gps(10)).events.any { it.rule == "TRANSIT" })
+        assertTrue(reconstruct(acts + gps(12)).events.none { it.rule == "TRANSIT" })
+    }
+
+    @Test fun shortPlanDoesNotLabelWholeGap() {
+        val r = reconstruct(listOf(
+            sig("a", Modality.APP, 14, 0, "Notes"), sig("b", Modality.CHAT, 19, 0, "hello", sender = "Asha"),
+            sig("p", Modality.CALENDAR, 17, 0, "Dentist", place = "Clinic", until = 17 to 30),
+        ))
+        assertEquals(Span(at(17, 0), at(17, 30)), r.ev("gap:").span)
+        assertEquals(2, r.events.count { it.status == Status.UNKNOWN })
     }
 
     @Test fun inferredIntervalsAreBoundedByEvidence() {
@@ -175,6 +205,28 @@ class EngineTest {
         val all = whatIf(day(), emptyList(), setOf("photo", "voice", "gps")).second
         assertTrue(all.any { it.id.startsWith(HALL) && it.after == null })
         assertTrue(whatIf(day(), emptyList(), emptySet()).second.isEmpty())
+    }
+
+    /** Property over every subset of support: support before penalties never rises. The final score may rise only if a conflict vanished too. */
+    @Test fun removingSupportNeverRaisesTheScore() {
+        val sources = listOf("gps", "voice", "photo", "photo3")
+        val all = day() + day()[4].copy(id = "photo3", artifactId = "photo3", sourceId = "cam3", text = "Main Auditorium stage")
+        fun hall(removed: Set<String>) = reconstruct(all, excludedArtifacts = removed).events.filter { it.id.startsWith(HALL) }.maxByOrNull { it.score!!.score }?.score
+        for (mask in 0 until 16) {
+            val removed = sources.filterIndexed { i, _ -> mask shr i and 1 == 1 }.toSet()
+            (sources - removed).filter { it != "gps" }.forEach { x -> // gps also names the places, so it is not only support
+val b = hall(removed) ?: return@forEach
+                val a = hall(removed + x) ?: return@forEach
+                assertTrue(a.score + a.penalty <= b.score + b.penalty, "removing $x after $removed: $b to $a")
+                if (a.penalty == b.penalty) assertTrue(a.score <= b.score, "removing $x after $removed")
+            }
+        }
+    }
+
+    @Test fun whatIfTakesCopiesToo() {
+        val all = day() + day()[4].copy(id = "photo2", artifactId = "photo2", sourceId = "whatsapp")
+        assertEquals(setOf("photo", "photo2"), withCopies("photo2", reconstruct(all)))
+        assertEquals(setOf("voice"), withCopies("voice", reconstruct(all)))
     }
 
     @Test fun removalEqualsNeverImported() =

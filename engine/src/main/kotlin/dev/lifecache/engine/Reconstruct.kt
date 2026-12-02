@@ -27,7 +27,10 @@ fun reconstruct(
     fun copies(ids: List<String>) = (ids + dup.filterValues { it in ids }.keys).distinct().sorted()
     fun event(id: String, title: String, cs: List<Claim>, isPlan: Boolean = false, place: String? = null): Event {
         val ids = cs.map { it.id }.toSet()
-        val mine = conflicts.filter { it.a.id in ids || it.b.id in ids }
+        // A wrong camera clock is the camera's problem; the GPS event it was checked against keeps its standing.
+        val mine = conflicts.filter { c ->
+            (c.a.id in ids || c.b.id in ids) && !(c.type == ConflictType.TEMPORAL && cs.any { it.predicate == Predicate.AT })
+        }
         val sc = score(cs, mine, byId, cfg)
         val status = when {
             mine.any { it.type != ConflictType.TEMPORAL && !wins(it, ids) } -> Status.CONFLICTING
@@ -42,7 +45,7 @@ fun reconstruct(
             cs.map { it.id }, epOf[cs.first().signalId], place,
             rule = if (status == Status.INFERRED) "VISIBLE_TEXT" else null,
             explanation = if (status == Status.INFERRED) "Text visible in an image suggests this place; nothing records the owner's position directly."
-            else cs.joinToString("; ") { "${it.predicate.name.lowercase()} by ${byId.getValue(it.signalId).modality.name.lowercase()}" },
+            else "Based on " + cs.map { byId.getValue(it.signalId).modality.name.lowercase() }.distinct().joinToString(" and ") + " evidence.",
             isPlan = isPlan,
         )
     }
@@ -56,7 +59,7 @@ fun reconstruct(
             Predicate.SAID -> "Message from ${c.topic}"
             Predicate.USED -> "${c.value} opened"
             Predicate.WROTE -> "Document last modified"
-            Predicate.PLANNED -> if (s.modality == Modality.CALENDAR) "Planned: ${c.topic}" else null
+            Predicate.PLANNED -> if (s.modality == Modality.CALENDAR) "${if (s.cancelled) "Cancelled plan" else "Planned"}: ${c.topic}" else null
             else -> null
         } ?: continue
         val extra = if (c.predicate == Predicate.PLANNED) claims.filter { it.predicate == Predicate.CANCELLED && it.signalId == c.signalId } else emptyList()
@@ -94,11 +97,12 @@ private fun wins(c: Contradiction, ids: Set<String>) = when (c.assertion?.choice
 /** Support score, not a probability. See docs/ALGORITHMS.md for the formula and its limits. */
 fun score(cs: List<Claim>, conflicts: List<Contradiction>, signals: Map<String, Signal>, cfg: EngineConfig): ScoreBreakdown {
     val bySource = cs.groupBy { signals.getValue(it.signalId).sourceId }.values
-    val rel = bySource.map { g -> g.maxOf { cfg.reliability.getValue(signals.getValue(it.signalId).modality) } }.average()
+    // Best source per factor, then corroboration: weak extra support must never dilute strong support.
+    val rel = bySource.map { g -> g.maxOf { cfg.reliability.getValue(signals.getValue(it.signalId).modality) } }.max()
     val n = bySource.size
     val cor = 1 - 0.5.pow(n - 1)
-    val prec = bySource.map { g -> g.maxOf { exp(-signals.getValue(it.signalId).uncertaintyMs / (30.0 * MIN)) } }.average()
-    val relv = bySource.map { g -> g.maxOf { it.relevance } }.average()
+    val prec = bySource.map { g -> g.maxOf { exp(-signals.getValue(it.signalId).uncertaintyMs / (30.0 * MIN)) } }.max()
+    val relv = bySource.map { g -> g.maxOf { it.relevance } }.max()
     val ids = cs.map { it.id }.toSet()
     // One penalty per opposing source: extra agreeing evidence must never lower the score.
     val pen = conflicts.groupBy { c -> signals.getValue((if (c.a.id in ids) c.b else c.a).signalId).sourceId }.values.map { g ->
@@ -156,7 +160,7 @@ private fun gaps(
                 hs += Hypothesis("$rule:${gap.start}", title, sp, rule, sup, con, inf(strength, sup), why)
             }
             stays.zipWithNext().firstOrNull { (a, b) ->
-                b.span!!.start > a.span!!.end && Span(a.span.end, b.span.start).overlaps(gap) && haversine(a.geo!!, b.geo!!) > 300
+                b.span!!.start > a.span!!.end && b.span.start - a.span.end <= HOUR && Span(a.span.end, b.span.start).overlaps(gap) && haversine(a.geo!!, b.geo!!) > 300
             }?.let { (a, b) ->
                 val sp = Span(maxOf(a.span!!.end, gap.start), minOf(b.span!!.start, gap.end))
                 if (sp.end > sp.start) hyp("TRANSIT", "Travelling from ${a.place ?: "one place"} to ${b.place ?: "another"}", sp, .8,
@@ -186,14 +190,28 @@ private fun gaps(
                     cancels.filter { it.topic == pl.text }.map { it.signalId }, "It was scheduled then; a schedule alone does not prove attendance.")
             }
             val top = hs.sortedWith(compareBy({ -it.score }, { it.rule })).take(2)
-            out += if (top.isEmpty()) Event("gap:${gap.start}", "Unknown", gap, Status.UNKNOWN, null, emptyList(), emptyList(), emptyList(),
-                explanation = "Unknown: insufficient evidence to reconstruct this interval.")
-            else Event("gap:${gap.start}", top[0].title, gap, Status.INFERRED, plain(top[0].score, "min(60, rule strength x mean supporting score)"),
-                top[0].supports, top[0].contradicts, emptyList(), rule = top[0].rule, explanation = top[0].explanation, hypotheses = top)
+            // Only the part a rule can justify is labelled; the rest of the gap stays unknown.
+            val rest = if (top.isEmpty()) listOf(gap) else {
+                val sp = top[0].span
+                out += Event("gap:${gap.start}", top[0].title, sp, Status.INFERRED, plain(top[0].score, "min(60, rule strength x mean supporting score)"),
+                    top[0].supports, top[0].contradicts, emptyList(), rule = top[0].rule, explanation = top[0].explanation, hypotheses = top)
+                listOf(gap.start to sp.start, sp.end to gap.end).filter { (x, y) -> y - x >= cfg.gapMs }.map { (x, y) -> Span(x, y) }
+            }
+            rest.forEach {
+                out += Event("unknown:${it.start}", "Unknown", it, Status.UNKNOWN, null, emptyList(), emptyList(), emptyList(),
+                    explanation = "Unknown: insufficient evidence to reconstruct this interval.")
+            }
         }
         if (p == null || e.span.end > p.span.end) prev = e
     }
     return out
+}
+
+/** If an item is wrong, its copies are wrong too. */
+fun withCopies(artifactId: String, rec: Reconstruction): Set<String> {
+    val art = rec.signals.associate { it.id to it.artifactId }
+    val reps = rec.signals.filter { it.artifactId == artifactId }.map { rec.duplicates[it.id] ?: it.id }.toSet()
+    return setOf(artifactId) + rec.signals.filter { it.id in reps || rec.duplicates[it.id] in reps }.mapNotNull { art[it.id] }
 }
 
 data class Change(val id: String, val title: String, val before: Event?, val after: Event?)
