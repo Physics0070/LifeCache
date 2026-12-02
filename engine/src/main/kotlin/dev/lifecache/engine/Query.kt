@@ -81,10 +81,11 @@ fun answer(q: Query, r: Reconstruction, zone: ZoneId): Answer {
         fun hits(e: Event) = tokens(e.title).any(q.topic::contains) || e.supports.any { id -> text[id].orEmpty().any(q.topic::contains) }
         val hit = pool.filter(::hits)
         unmatched = hit.isEmpty()
-        // A topic selects the episodes that mention it, so surrounding evidence is included.
+        // A topic selects the episodes that mention it. Other episodes that merely overlap in time stay out;
+        // places, transitions and gaps have no episode of their own, so they are matched by time.
         val eps = hit.mapNotNull { it.episodeId }.toSet()
         val spans = r.episodes.filter { it.id in eps }.map { it.span }
-        pool = pool.filter { e -> e in hit || e.episodeId in eps || spans.any { it.overlaps(e.span) } }
+        pool = pool.filter { e -> e in hit || e.episodeId in eps || ((e.place != null && !e.isPlan || e.id.startsWith("gap:") || e.id.startsWith("unknown:")) && spans.any { it.overlaps(e.span) }) }
         if (unmatched) pool = emptyList()
         scope = " about " + q.topic.sorted().joinToString(" ")
     }

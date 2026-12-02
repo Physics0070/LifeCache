@@ -33,10 +33,10 @@ fun cluster(signals: List<Signal>, track: List<TrackPoint>, cfg: EngineConfig): 
             a.place != null && b.place != null -> if (samePlace(a.place, b.place)) 1.0 else 0.0
             else -> null
         }
-        val text = if (a.text.isBlank() || b.text.isBlank()) null else tf.cosine(a.text, b.text).takeIf { it > 0 || !cfg.ignoreZeroText }
+        val text = if (a.text.isBlank() || b.text.isBlank()) null else tf.cosine(a.text, b.text)
         val ea = ents.getValue(a.id)
         val eb = ents.getValue(b.id)
-        val entity = if (ea.isEmpty() || eb.isEmpty()) null else jaccard(ea, eb).takeIf { it > 0 || !cfg.ignoreZeroText }
+        val entity = if (ea.isEmpty() || eb.isEmpty()) null else jaccard(ea, eb)
         val ctx = if (plans.isEmpty()) null
         else if (plans.any { it.overlaps(a.span) && it.overlaps(b.span) }) 1.0 else 0.0
         val parts = listOf(time to cfg.wTime, place to cfg.wPlace, text to cfg.wText, entity to cfg.wEntity, ctx to cfg.wContext)

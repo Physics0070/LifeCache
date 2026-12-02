@@ -113,11 +113,9 @@ fun main(args: Array<String>) {
     when (args.firstOrNull() ?: "dev") {
         "dev" -> println(table(devScenarios(), EngineConfig()))
         "tune" -> { // sees development scenarios only
-            val grid = listOf(false, true).flatMap { zero -> listOf(20.0, 30.0, 45.0, 60.0).flatMap { tau -> listOf(.40, .45, .50, .55, .60, .65).map { th ->
-                EngineConfig(timeTauMin = tau, mergeThreshold = th, ignoreZeroText = zero)
-            } } }
+            val grid = listOf(20.0, 30.0, 45.0, 60.0).flatMap { tau -> listOf(.35, .40, .45, .50, .55, .60).map { th -> EngineConfig(timeTauMin = tau, mergeThreshold = th) } }
             grid.map { it to total(devScenarios(), it) }.sortedByDescending { it.second.cluster.f ?: 0.0 }.take(12).forEach { (c, r) ->
-                println("ignoreZeroText=${c.ignoreZeroText} tau=${c.timeTauMin} threshold=${c.mergeThreshold} F1=${n(r.cluster.f)} P=${n(r.cluster.p)} R=${n(r.cluster.r)} falseInf=${r.falseInferred}/${r.inferred} query=${r.queryOk}/${r.queries}")
+                println("tau=${c.timeTauMin} threshold=${c.mergeThreshold} F1=${n(r.cluster.f)} P=${n(r.cluster.p)} R=${n(r.cluster.r)} falseInf=${r.falseInferred}/${r.inferred} query=${r.queryOk}/${r.queries}")
             }
         }
         "report" -> {
@@ -140,7 +138,7 @@ fun main(args: Array<String>) {
                 appendLine("| Signals | Median ms | Worst of 15 ms |"); appendLine("|---|---|---|")
                 appendLine(latency(100)); appendLine(latency(1000))
                 appendLine()
-                appendLine("Configuration: timeTauMin=${cfg.timeTauMin}, placeTauM=${cfg.placeTauM}, mergeThreshold=${cfg.mergeThreshold}, ignoreZeroText=${cfg.ignoreZeroText}")
+                appendLine("Configuration: timeTauMin=${cfg.timeTauMin}, placeTauM=${cfg.placeTauM}, mergeThreshold=${cfg.mergeThreshold}")
             }
             File("docs/EVALUATION.md").writeText(text)
             println(text)

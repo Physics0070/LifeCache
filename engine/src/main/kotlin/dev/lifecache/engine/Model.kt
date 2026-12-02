@@ -94,9 +94,8 @@ data class Reconstruction(
 data class EngineConfig(
     val wTime: Double = .35, val wPlace: Double = .25, val wText: Double = .15,
     val wEntity: Double = .15, val wContext: Double = .10,
-    val timeTauMin: Double = 45.0, val placeTauM: Double = 250.0,
-    val mergeThreshold: Double = .60, val windowMs: Long = 3 * HOUR, val maxEpisodeMs: Long = 8 * HOUR,
-    val ignoreZeroText: Boolean = false,
+    val timeTauMin: Double = 30.0, val placeTauM: Double = 250.0,
+    val mergeThreshold: Double = .40, val windowMs: Long = 3 * HOUR, val maxEpisodeMs: Long = 8 * HOUR,
     val gapMs: Long = 20 * MIN, val stayRadiusM: Double = 120.0, val stayMinMs: Long = 8 * MIN,
     val trackBreakMs: Long = 30 * MIN,
     val reliability: Map<Modality, Double> = mapOf(
