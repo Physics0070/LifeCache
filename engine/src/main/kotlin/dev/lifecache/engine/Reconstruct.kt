@@ -25,12 +25,16 @@ fun reconstruct(
     val claims = extractClaims(unique, waypoints)
     val conflicts = detectContradictions(claims, byId, assertions)
 
-    fun copies(ids: List<String>) = (ids + dup.filterValues { it in ids }.keys).distinct().sorted()
+    val copiesOf = dup.entries.groupBy({ it.value }, { it.key })
+    val conflictsOf = HashMap<String, MutableSet<Contradiction>>()
+    conflicts.forEach { c -> listOf(c.a.id, c.b.id).forEach { conflictsOf.getOrPut(it) { linkedSetOf() } += c } }
+    val claimsOf = claims.groupBy { it.signalId }
+    fun copies(ids: List<String>) = (ids + ids.flatMap { copiesOf[it].orEmpty() }).distinct().sorted()
     fun event(id: String, title: String, cs: List<Claim>, isPlan: Boolean = false, place: String? = null): Event {
         val ids = cs.map { it.id }.toSet()
         // A wrong camera clock is the camera's problem; the GPS event it was checked against keeps its standing.
-        val mine = conflicts.filter { c ->
-            (c.a.id in ids || c.b.id in ids) && !(c.type == ConflictType.TEMPORAL && cs.any { it.predicate == Predicate.AT })
+        val mine = ids.flatMap { conflictsOf[it].orEmpty() }.distinct().sortedBy { it.id }.filter { c ->
+            !(c.type == ConflictType.TEMPORAL && cs.any { it.predicate == Predicate.AT })
         }
         val sc = score(cs, mine, byId, cfg)
         val status = when {
@@ -63,7 +67,7 @@ fun reconstruct(
             Predicate.PLANNED -> if (s.modality == Modality.CALENDAR) "${if (s.cancelled) "Cancelled plan" else "Planned"}: ${c.topic}" else null
             else -> null
         } ?: continue
-        val extra = if (c.predicate == Predicate.PLANNED) claims.filter { it.predicate == Predicate.CANCELLED && it.signalId == c.signalId } else emptyList()
+        val extra = if (c.predicate == Predicate.PLANNED) claimsOf.getValue(c.signalId).filter { it.predicate == Predicate.CANCELLED } else emptyList()
         events += event("ev:${c.id}", title, listOf(c) + extra, c.predicate == Predicate.PLANNED, c.value.takeIf { c.predicate == Predicate.PLANNED && it.isNotBlank() })
     }
     // Location claims about the same place close in time support one event.
@@ -78,7 +82,7 @@ fun reconstruct(
         val n = seen.merge(key, 1, Int::plus)
         events += event("at:$key:$n", "At " + (if (g.first().value.first().isLetter()) g.first().value else "an unnamed place (${g.first().value})"), g, place = g.first().value)
     }
-    fun one(id: String) = claims.filter { it.signalId == id }.let { if (it.isEmpty()) 0 else score(it.take(1), emptyList(), byId, cfg).score }
+    fun one(id: String) = claimsOf[id].orEmpty().let { if (it.isEmpty()) 0 else score(it.take(1), emptyList(), byId, cfg).score }
     fun inferred(strength: Double, ids: List<String>) = (strength * ids.map(::one).average()).roundToInt().coerceIn(0, 60)
     events += transitions(tracks, byId, cfg, ::inferred)
     events += gaps(events, unique, claims, epOf, cfg, ::inferred)

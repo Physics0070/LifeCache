@@ -19,20 +19,25 @@ data class Story(
 fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<UserAssertion>, cfg: EngineConfig): List<Story> {
     val plans = claims.filter { it.predicate == Predicate.PLANNED && signals.getValue(it.signalId).modality == Modality.CALENDAR }
     val topics = plans.associate { it.id to tokens(it.topic).toSet() }
+    val said0 = claims.filter { it.predicate in setOf(Predicate.CAPTURED, Predicate.RECORDED, Predicate.SAID) }.map { it to tokens(it.value) }
+        .sortedBy { it.first.span.start }
+    val located = claims.filter { it.predicate == Predicate.AT && it.direct }
+    val changes = claims.filter { it.predicate == Predicate.CANCELLED || it.predicate == Predicate.STARTS_AT }.groupBy { it.topic }
+    val wordUse = topics.values.flatten().groupingBy { it }.eachCount()
     return plans.map { p ->
         val words = topics.getValue(p.id)
         // Prefer words that only this plan uses, so "meeting" does not link every meeting.
-        val own = words.filter { w -> topics.none { (k, v) -> k != p.id && w in v } }.toSet().ifEmpty { words }
-        fun mentions(c: Claim) = tokens(c.value).any(own::contains)
+        val own = words.filter { wordUse[it] == 1 }.toSet().ifEmpty { words }
+        val near = said0.filter { (c, w) -> c.span.start <= p.span.end + 3 * HOUR && c.span.end >= p.span.start - 15 * MIN && w.any(own::contains) }.map { it.first }
         fun ids(l: List<Claim>) = l.map { it.signalId }.distinct()
         val during = p.span.widen(15 * MIN)
         val after = Span(p.span.start, p.span.end + 3 * HOUR)
-        val negative = claims.filter { it.topic == p.topic && it.predicate == Predicate.CANCELLED }
-        val moved = claims.filter { it.topic == p.topic && it.predicate == Predicate.STARTS_AT }
+        val negative = changes[p.topic].orEmpty().filter { it.predicate == Predicate.CANCELLED }
+        val moved = changes[p.topic].orEmpty().filter { it.predicate == Predicate.STARTS_AT }
         val changeIds = (negative + moved).map { it.signalId }.toSet()
-        val recorded = claims.filter { it.predicate in setOf(Predicate.CAPTURED, Predicate.RECORDED) && during.overlaps(it.span) && mentions(it) && it.signalId !in changeIds }
-        val said = claims.filter { it.predicate == Predicate.SAID && it.span.start in after.start..after.end && mentions(it) && it.signalId !in changeIds }
-        val at = claims.filter { it.predicate == Predicate.AT && it.direct && it.span.overlaps(p.span) }
+        val recorded = near.filter { it.predicate != Predicate.SAID && during.overlaps(it.span) && it.signalId !in changeIds }
+        val said = near.filter { it.predicate == Predicate.SAID && it.span.start in after.start..after.end && it.signalId !in changeIds }
+        val at = located.filter { it.span.overlaps(p.span) }
         val away = at.filter { a -> p.geo != null && a.geo != null && haversine(p.geo, a.geo) > 200 + p.geo.accuracyM + a.geo.accuracyM }
         val there = at.filter { a -> a !in away && (samePlace(a.value, p.value) || p.geo != null && a.geo != null && haversine(p.geo, a.geo) <= 200) }
 
@@ -46,7 +51,7 @@ fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<
         val happened = recorded + said
         read("OCCURRED", "${p.topic} took place", .85, happened, negative + away,
             "Recordings or messages mention it during or just after the planned time.", "A second independent recording or message from that time.")
-        read("CANCELLED", "${p.topic} was cancelled", .85, negative, recorded,
+        read("CANCELLED", "${p.topic} was cancelled", .85, negative, happened,
             "A source says it was cancelled.", "An updated calendar entry, or a message confirming the cancellation.")
         moved.groupBy { it.value }.forEach { (t, l) ->
             read("RESCHEDULED", "${p.topic} started at $t instead", .75, l, emptyList(), "A message gives a different start time from the calendar.", "The original calendar update, or a photo taken at the start.")
@@ -56,7 +61,7 @@ fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<
         if (happened.isEmpty()) read("PRESENT", "You were at ${there.firstOrNull()?.value ?: p.value}, but whether ${p.topic} happened is unknown", .7, there, negative,
             "Being at the place does not show that the activity happened.", "A photo, note or message about the activity itself.")
 
-        val ranked = out.sortedWith(compareBy({ -it.score }, { it.kind }, { it.title }))
+        val ranked = out.sortedWith(compareBy({ -it.score }, { r -> -r.supports.maxOf { signals.getValue(it).span!!.start } }, { it.kind }, { it.title }))
         val best = ranked.firstOrNull()
         val rival = ranked.drop(1).firstOrNull { best != null && it.kind != "RESCHEDULED" && abs(it.score - best.score) <= 25 && it.score >= 20 && best.kind != it.kind }
         val status = when {

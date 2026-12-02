@@ -15,12 +15,15 @@ fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim>
     val plans = signals.filter { it.modality == Modality.CALENDAR && it.span != null }
     val places = (waypoints.map { it.name } + plans.mapNotNull { it.place }).distinct().sortedByDescending { it.length }
     fun geoOf(place: String) = waypoints.firstOrNull { samePlace(it.name, place) }?.geo
+    val planWords = plans.map { it to tokens(it.text).toSet() }
     val out = mutableListOf<Claim>()
 
     for (s in signals) {
         val span = s.span ?: continue
+        val made = HashMap<Predicate, Int>()
         fun add(p: Predicate, topic: String, value: String, rel: Double, direct: Boolean, geo: Geo? = null, named: Boolean = false) {
-            out += Claim("${s.id}:$p:${out.count { it.signalId == s.id && it.predicate == p }}", p, topic, value, span, s.id, rel, direct, geo, named)
+            out += Claim("${s.id}:$p:${made.getOrDefault(p, 0)}", p, topic, value, span, s.id, rel, direct, geo, named)
+            made[p] = made.getOrDefault(p, 0) + 1
         }
         when (s.modality) {
             Modality.PHOTO -> add(Predicate.CAPTURED, "photo", s.text, 1.0, true, s.geo)
@@ -43,7 +46,8 @@ fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim>
             if (line.trimEnd().endsWith("?")) continue // a question states nothing
             val negated = NEGATED.containsMatchIn(line)
             val place = places.firstOrNull { line.contains(it, ignoreCase = true) }
-            val plan = plans.filter { tokens(it.text).any(tokens(line).toSet()::contains) }
+            val words = tokens(line)
+            val plan = planWords.filter { (_, w) -> words.any(w::contains) }.map { it.first }
                 .minByOrNull { it.span!!.gapTo(span) }
             val ownWords = s.modality == Modality.VOICE || (s.modality == Modality.CHAT && s.sender?.lowercase() in OWNER)
             if (place != null && !negated) {

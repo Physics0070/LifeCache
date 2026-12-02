@@ -41,14 +41,14 @@ private fun makeDay(seed: Long, noise: Double, step: Int, dropout: Double): True
 }
 private fun gps(p: List<TrackPoint>) = Signal("gps", "gps", Modality.GPS, "", "raw", Span(p.minOf { it.time }, p.maxOf { it.time }), Z.id, 0, "gpx", track = p, waypoints = spots.map { Waypoint(it.first, it.second) })
 
-private fun stayTable() = buildString {
+private fun stayTable(offset: Long) = buildString {
     appendLine("| Condition (20 days each) | Precision | Recall | Mean dwell error | Time counted twice |")
     appendLine("|---|---|---|---|---|")
     listOf(Triple("Clean, 2 min samples", listOf(5.0, 2.0, 0.0), 1L), Triple("GPS jitter 25 m", listOf(25.0, 2.0, 0.0), 100L), Triple("GPS jitter 60 m", listOf(60.0, 2.0, 0.0), 200L),
         Triple("30% samples missing", listOf(10.0, 2.0, .3), 300L), Triple("Sparse, 10 min samples", listOf(10.0, 10.0, .1), 400L)).forEach { (name, c, seed) ->
         var tp = 0; var fp = 0; var fn = 0; var err = 0.0; var bad = 0
         repeat(20) { i ->
-            val d = makeDay(seed + i, c[0], c[1].toInt(), c[2])
+            val d = makeDay(offset + seed + i, c[0], c[1].toInt(), c[2])
             val rep = dayReport(reconstruct(listOf(gps(d.points))), D, Z)
             val used = mutableSetOf<String>()
             d.visits.forEach { (nm, _, sp) ->
@@ -142,7 +142,8 @@ fun upgradeReport() = buildString {
     appendLine("after seeing a failure is listed in ALGORITHMS.md.")
     appendLine(); appendLine("## Places and dwell time"); appendLine()
     appendLine("A true visit counts as found when a reported visit has its name and overlaps it. Each true day has five visits with exact known times."); appendLine()
-    append(stayTable()); appendLine(); appendLine("## Plans: what does the evidence support?"); appendLine(); append(planTable())
+    appendLine("Seeds used while fixing jitter (the first version scored precision .38 at 60 m jitter):"); appendLine(); append(stayTable(0)); appendLine()
+    appendLine("Fresh seeds, first run after the change was finished:"); appendLine(); append(stayTable(50_000)); appendLine(); appendLine("## Plans: what does the evidence support?"); appendLine(); append(planTable())
     appendLine(); appendLine("## Robustness"); appendLine(); append(robustness())
     appendLine(); appendLine("## Scale"); appendLine()
     appendLine("JVM on an i7-13620H laptop with 16 GB RAM while an Android emulator was open, so timings are pessimistic and are not phone results."); appendLine()

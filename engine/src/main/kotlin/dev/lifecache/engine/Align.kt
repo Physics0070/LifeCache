@@ -79,16 +79,21 @@ fun stays(g: Signal, cfg: EngineConfig): List<Signal> {
     var i = 0
     while (i < pts.size) {
         var j = i
+        // Compare with the running centre, not the first sample, and allow for the accuracy each sample states.
+        var lat = pts[i].geo.lat
+        var lon = pts[i].geo.lon
+        var n = 1
+        fun inside(p: TrackPoint) = haversine(Geo(lat, lon), p.geo) <= cfg.stayRadiusM + minOf(p.geo.accuracyM, 60.0)
+        fun take(p: TrackPoint) { n++; lat += (p.geo.lat - lat) / n; lon += (p.geo.lon - lon) / n }
         while (j + 1 < pts.size && pts[j + 1].time - pts[j].time <= cfg.trackBreakMs) {
-            if (haversine(pts[i].geo, pts[j + 1].geo) <= cfg.stayRadiusM) j++
+            if (inside(pts[j + 1])) { take(pts[j + 1]); j++ }
             // One stray sample does not end a stay if the next sample is back inside.
-            else if (j + 2 < pts.size && pts[j + 2].time - pts[j].time <= cfg.trackBreakMs && haversine(pts[i].geo, pts[j + 2].geo) <= cfg.stayRadiusM) j += 2
+            else if (j + 2 < pts.size && pts[j + 2].time - pts[j].time <= cfg.trackBreakMs && inside(pts[j + 2])) { take(pts[j + 2]); j += 2 }
             else break
         }
         if (pts[j].time - pts[i].time >= cfg.stayMinMs) {
             val seg = pts.subList(i, j + 1)
-            val core = seg.filter { haversine(pts[i].geo, it.geo) <= cfg.stayRadiusM }
-            val c = Geo(core.map { it.geo.lat }.average(), core.map { it.geo.lon }.average(), core.maxOf { it.geo.accuracyM })
+            val c = Geo(lat, lon, seg.maxOf { it.geo.accuracyM })
             val near = g.waypoints.minByOrNull { haversine(it.geo, c) }?.takeIf { haversine(it.geo, c) <= cfg.placeNameM }
             out += g.copy(
                 id = "${g.id}#stay${out.size}", text = near?.name ?: "", span = Span(pts[i].time, pts[j].time),
