@@ -80,6 +80,7 @@ fun XRayScreen(eventId: String, s: UiState, vm: LifeViewModel, onBack: () -> Uni
         item {
             Button(onWhatIf, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("What if this were wrong?") }
             Heading("Which evidence matters most")
+            rec.stories.firstOrNull { it.eventId == eventId }?.readings?.firstOrNull()?.let { Text("For the leading reading: ${it.title}", fontWeight = FontWeight.Medium) }
             Text("Each item is removed in turn and the real engine runs again.", style = MaterialTheme.typography.bodySmall)
             if (effect == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
@@ -89,7 +90,7 @@ fun XRayScreen(eventId: String, s: UiState, vm: LifeViewModel, onBack: () -> Uni
             Column(Modifier.fillMaxWidth()) {
                 Text(n + if (c.artifactIds.size > 1) " and its copy" else "", fontWeight = FontWeight.Medium)
                 Text(when {
-                    c.after == null -> "Without it: the claim disappears"
+                    c.after == null -> "Without it: this disappears"
                     c.after == c.before -> "Without it: no change"
                     else -> "Without it: ${c.before} to ${c.after}"
                 }, color = tone(if (c.after == null) Status.CONFLICTING else if (c.after != c.before) Status.INFERRED else Status.UNKNOWN))
@@ -100,7 +101,7 @@ fun XRayScreen(eventId: String, s: UiState, vm: LifeViewModel, onBack: () -> Uni
             items(st.readings) { r ->
                 Column(Modifier.fillMaxWidth()) {
                     Text("${r.title}  ·  ${r.score}", style = MaterialTheme.typography.titleMedium)
-                    Text("${r.why} ${r.supports.size} for, ${r.contradicts.size} against.", style = MaterialTheme.typography.bodyMedium)
+                    Text("${r.why} ${r.supports.size} items for, ${r.contradicts.size} against.", style = MaterialTheme.typography.bodyMedium)
                     Text("Would help: ${r.wouldHelp}", style = MaterialTheme.typography.bodySmall)
                 }
             }

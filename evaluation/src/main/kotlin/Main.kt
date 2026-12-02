@@ -129,6 +129,7 @@ fun main(args: Array<String>) {
                 println("gap=${c.segmentGapMs / MIN} topic=${c.topicLink} F1=${n(r.cluster.f)} P=${n(r.cluster.p)} R=${n(r.cluster.r)} falseInf=${r.falseInferred}/${r.inferred} query=${r.queryOk}/${r.queries}")
             }
         }
+        "upgrade" -> upgradeReport().let { File("docs/EVALUATION_UPGRADE.md").writeText(it); println(it) }
         "report" -> {
             val cfg = EngineConfig()
             val text = buildString {

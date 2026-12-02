@@ -81,11 +81,17 @@ data class Contribution(val artifactIds: Set<String>, val signalId: String, val 
 /** Removes each piece of evidence in turn and reruns the real engine. Largest effect first. */
 fun contributions(input: List<Signal>, assertions: List<UserAssertion>, rec: Reconstruction, eventId: String, cfg: EngineConfig = EngineConfig()): List<Contribution> {
     val e = rec.events.firstOrNull { it.id == eventId } ?: return emptyList()
-    val base = e.score?.score ?: return emptyList()
+    // For a plan the question is whether it happened, so its leading reading is measured, not the calendar entry.
+    val story = rec.stories.firstOrNull { it.eventId == eventId }
+    val top = story?.readings?.firstOrNull()
+    fun measure(r: Reconstruction): Int? =
+        if (top != null) r.stories.firstOrNull { it.eventId == eventId }?.readings?.firstOrNull { it.kind == top.kind && (top.kind != "RESCHEDULED" || it.title == top.title) }?.score
+        else r.events.firstOrNull { it.id == eventId }?.score?.score
+    val base = measure(rec) ?: return emptyList()
+    val ids = if (top != null) story.readings.flatMap { it.supports + it.contradicts } else e.supports + e.contradicts
     val art = rec.signals.associate { it.id to it.artifactId }
-    return (e.supports + e.contradicts).distinct().groupBy { withCopies(art.getValue(it), rec) }.map { (set, sigs) ->
-        val after = reconstruct(input, assertions, set, cfg).events.firstOrNull { it.id == eventId }
-        Contribution(set, sigs.first(), base, after?.score?.score)
+    return ids.distinct().groupBy { withCopies(art.getValue(it), rec) }.map { (set, sigs) ->
+        Contribution(set, sigs.first(), base, measure(reconstruct(input, assertions, set, cfg)))
     }.sortedWith(compareBy({ -(abs(base - (it.after ?: -100))) }, { it.signalId }))
 }
 
@@ -115,7 +121,7 @@ fun recovery(rec: Reconstruction): List<Suggestion> {
     }
     rec.undated.forEach { out += Suggestion("Find the original of ${it.provenance}", "It has no usable time, so it cannot be placed. The original file may still have one.", "UNDATED", it.id) }
     rec.events.filter { it.rule == "VISIBLE_TEXT" }.forEach { out += Suggestion("Confirm ${it.title.lowercase()}", "Only text visible in an image suggests it. A location record would be stronger.", "WEAK", it.id) }
-    return out
+    return out.distinctBy { it.title to it.why }
 }
 
 data class RealityDiff(val changes: List<Change>, val newConflicts: List<Contradiction>, val goneConflicts: List<Contradiction>, val storyChanges: List<Pair<Story?, Story?>>)

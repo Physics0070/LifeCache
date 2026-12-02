@@ -161,6 +161,13 @@ class DayTest {
         c.forEach { x -> assertEquals(reconstruct(all, excludedArtifacts = x.artifactIds).events.firstOrNull { it.id == id }?.score?.score, x.after) }
     }
 
+    @Test fun contributionsForAPlanMeasureWhetherItHappened() {
+        val all = listOf(talk(), sig("m", Modality.CHAT, 11, 15, "Your presentation went well", "Asha"), sig("c", Modality.CHAT, 9, 0, "Project presentation is cancelled", "Ravi"))
+        val c = contributions(all, emptyList(), reconstruct(all), "ev:p:PLANNED:0").associateBy { it.signalId }
+        assertNull(c.getValue("m").after)
+        assertTrue(c.getValue("c").after!! > c.getValue("c").before) // removing a contradiction raises support
+    }
+
     @Test fun realityDiffReportsTheReason() {
         val all = listOf(talk(), sig("m", Modality.CHAT, 9, 0, "Project presentation starts at 10:30", "Ravi"))
         val d = realityDiff(all, emptyList(), setOf("m"))

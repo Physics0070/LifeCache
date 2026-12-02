@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -122,18 +123,25 @@ private fun Figure(v: String, k: String) = Column(horizontalAlignment = Alignmen
 fun StoryRow(st: Story, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 4.dp)) {
     Text(st.headline, style = MaterialTheme.typography.titleMedium)
     Text(when (st.status) { Status.INFERRED -> "Inferred"; Status.CONFLICTING -> "Sources disagree"; Status.OBSERVED -> "Recorded"; Status.UNKNOWN -> "Unknown" } +
-        " · ${st.readings.size} possible reading${if (st.readings.size == 1) "" else "s"}" + (st.testimony?.let { " · you said: $it" } ?: ""),
+        (if (st.readings.isEmpty()) "" else " · ${st.readings.size} possible reading${if (st.readings.size == 1) "" else "s"}") + (st.testimony?.let { " · you said: $it" } ?: ""),
         color = tone(st.status), style = MaterialTheme.typography.bodyMedium)
 }
 
 /** Schematic map from real coordinates, drawn on the phone. It has no streets because it downloads nothing. */
 @Composable
 private fun DayMap(d: DayReport, colour: (String) -> Color, onTap: (String) -> Unit) {
-    val all = d.visits.map { it.geo } + d.legs.flatMap { it.path } + d.fixes.map { it.first }
-    if (all.isEmpty()) return
+    val everything = d.visits.map { it.geo } + d.legs.flatMap { it.path } + d.fixes.map { it.first }
+    if (everything.isEmpty()) return
+    var zoomed by rememberSaveable(d.date.toString()) { mutableStateOf(false) }
+    // The busy area is the set of stops within 1.5 km of the stop that has most neighbours.
+    val centre = d.visits.maxByOrNull { v -> d.visits.map { it.name to it.geo }.distinctBy { it.first }.count { haversine(it.second, v.geo) < 1500 } }
+    val busy = d.visits.filter { centre != null && haversine(it.geo, centre.geo) < 1500 }.map { it.geo }
+    val canZoom = busy.map { coords(it) }.distinct().size > 1 && busy.size < d.visits.size
+    val all = if (zoomed && canZoom) busy else everything
     val measure = rememberTextMeasurer()
     val ink = MaterialTheme.colorScheme.onSurface
     val paper = MaterialTheme.colorScheme.surface
+    val ground = MaterialTheme.colorScheme.surfaceContainer
     val quiet = tone(Status.UNKNOWN)
     val density = LocalDensity.current
     val k = cos(Math.toRadians(all.map { it.lat }.average()))
@@ -144,14 +152,38 @@ private fun DayMap(d: DayReport, colour: (String) -> Color, onTap: (String) -> U
         val sc = minOf((w - 2 * pad) / (maxX - minX).coerceAtLeast(1e-4), (h - 2 * pad) / (maxY - minY).coerceAtLeast(1e-4))
         return Offset((w / 2 + (g.lon * k - (minX + maxX) / 2) * sc).toFloat(), (h / 2 - (g.lat - (minY + maxY) / 2) * sc).toFloat())
     }
+    val room = with(density) { 60.dp.toPx() }
+    /** Markers that would overlap are pushed apart; a thin line leads back to the true position. */
+    fun markers(w: Float, h: Float): Map<String, Offset> {
+        val names = d.visits.distinctBy { it.name }.filter { v -> !zoomed || !canZoom || v.geo in busy }
+        val pos = names.associate { it.name to place(it.geo, w, h) }.toMutableMap()
+        repeat(60) {
+            for (i in names.indices) for (j in i + 1 until names.size) {
+                val a = pos.getValue(names[i].name)
+                val b = pos.getValue(names[j].name)
+                val dist = hypot(a.x - b.x, a.y - b.y)
+                if (dist < room) {
+                    val u = if (dist < 1f) Offset(1f, .3f * (j - i)) else (b - a) / dist
+                    val push = u * ((room - dist) / 2)
+                    pos[names[i].name] = a - push
+                    pos[names[j].name] = b + push
+                }
+            }
+            pos.keys.toList().forEach { n -> pos[n] = pos.getValue(n).let { Offset(it.x.coerceIn(pad / 2, w - pad / 2), it.y.coerceIn(pad / 2, h - pad)) } }
+        }
+        return pos
+    }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
         Column {
-            Canvas(Modifier.fillMaxWidth().height(260.dp)
+            if (canZoom) TextButton({ zoomed = !zoomed }, Modifier.align(Alignment.End)) { Text(if (zoomed) "Whole day" else "Zoom to busy area") }
+            Canvas(Modifier.fillMaxWidth().height(280.dp)
                 .semantics { contentDescription = "Route map: " + d.visits.joinToString(", then ") { "${it.number} ${it.name}" } + ". The same stops are listed below." }
-                .pointerInput(d) {
+                .clipToBounds()
+                .pointerInput(d, zoomed) {
                     detectTapGestures { t ->
-                        d.visits.minByOrNull { v -> place(v.geo, size.width.toFloat(), size.height.toFloat()).let { hypot(it.x - t.x, it.y - t.y) } }
-                            ?.takeIf { v -> place(v.geo, size.width.toFloat(), size.height.toFloat()).let { hypot(it.x - t.x, it.y - t.y) } < 36.dp.toPx() }?.let { onTap(it.id) }
+                        markers(size.width.toFloat(), size.height.toFloat()).minByOrNull { (_, o) -> hypot(o.x - t.x, o.y - t.y) }
+                            ?.takeIf { (_, o) -> hypot(o.x - t.x, o.y - t.y) < 30.dp.toPx() }
+                            ?.let { (n, _) -> onTap(d.visits.filter { it.name == n }.maxBy { it.dwell }.id) }
                     }
                 }) {
                 fun p(g: Geo) = place(g, size.width, size.height)
@@ -162,16 +194,20 @@ private fun DayMap(d: DayReport, colour: (String) -> Color, onTap: (String) -> U
                 }
                 d.legs.forEach { l -> l.path.zipWithNext { a, b -> drawLine(ink, p(a), p(b), 3.dp.toPx(), StrokeCap.Round) } }
                 d.fixes.forEach { (g, _) -> drawRect(ink, p(g) - Offset(4.dp.toPx(), 4.dp.toPx()), Size(8.dp.toPx(), 8.dp.toPx()), style = Stroke(2.dp.toPx())) }
+                val at = markers(size.width, size.height)
                 d.visits.groupBy { it.name }.forEach { (n, vs) ->
-                    val c = p(vs.first().geo)
-                    val r = 17.dp.toPx()
-                    drawCircle(paper, r + 2.dp.toPx(), c)
-                    drawCircle(colour(n), r, c)
-                    val num = measure.measure(vs.joinToString(",") { "${it.number}" }, TextStyle(paper, if (vs.size > 2) 11.sp else 14.sp, FontWeight.Bold))
+                    val c = at[n] ?: return@forEach // outside the zoomed area
+                    val truth = p(vs.first().geo)
+                    val rad = 15.dp.toPx()
+                    if (hypot(c.x - truth.x, c.y - truth.y) > 4f) { drawLine(colour(n), truth, c, 1.5.dp.toPx()); drawCircle(colour(n), 4.dp.toPx(), truth) }
+                    drawCircle(paper, rad + 2.dp.toPx(), c)
+                    drawCircle(colour(n), rad, c)
+                    val num = measure.measure(vs.joinToString(",") { "${it.number}" }, TextStyle(paper, if (vs.size > 2) 10.sp else 13.sp, FontWeight.Bold))
                     drawText(num, topLeft = c - Offset(num.size.width / 2f, num.size.height / 2f))
-                    val lab = measure.measure(n.take(22), TextStyle(ink, 13.sp, FontWeight.Medium))
-                    val x = (c.x - lab.size.width / 2).coerceIn(4f, (size.width - lab.size.width - 4).coerceAtLeast(4f))
-                    drawText(lab, topLeft = Offset(x, if (c.y > size.height / 2) c.y + r + 2.dp.toPx() else c.y - r - lab.size.height - 2.dp.toPx()))
+                    val lab = measure.measure(n.take(18), TextStyle(ink, 12.sp, FontWeight.Medium))
+                    val lx = (c.x - lab.size.width / 2).coerceIn(4f, (size.width - lab.size.width - 4).coerceAtLeast(4f))
+                    drawRect(ground, Offset(lx - 3f, c.y + rad + 2.dp.toPx()), Size(lab.size.width + 6f, lab.size.height.toFloat()))
+                    drawText(lab, topLeft = Offset(lx, c.y + rad + 1.dp.toPx()))
                 }
             }
             Text("Solid: recorded path · dashed: not recorded · square: geotagged photo. Offline sketch, north up.",
