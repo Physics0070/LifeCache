@@ -130,6 +130,7 @@ fun main(args: Array<String>) {
             }
         }
         "upgrade" -> upgradeReport().let { File("docs/EVALUATION_UPGRADE.md").writeText(it); println(it) }
+        "semantics" -> semanticsReport().let { File("docs/EVALUATION_SEMANTICS.md").writeText(it); println(it) }
         "statements" -> println(statements(args[1]))
         "report" -> {
             val cfg = EngineConfig()

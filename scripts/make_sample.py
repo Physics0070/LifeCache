@@ -104,6 +104,7 @@ write("project-group.txt", """26/11/2026, 08:05 - Asha: Capstone Presentation mo
 26/11/2026, 08:07 - Ravi: Capstone Presentation starts at 10:15 I think
 26/11/2026, 08:10 - Me: Okay leaving home soon
 26/11/2026, 09:33 - Me: Reached campus, I am near Main Auditorium
+26/11/2026, 09:50 - Prof Rao: Notice board says Capstone Presentation cancelled
 26/11/2026, 10:45 - Asha: Sharing the final capstone report with the panel
 26/11/2026, 11:24 - Me: We are at Campus Cafe, capstone done
 26/11/2026, 14:40 - Ravi: Robotics Club Meeting is cancelled today
@@ -144,8 +145,8 @@ image("no-metadata.jpg", ["GROUP PHOTO"], None)
 UP = os.path.join(OUT, "..", "sample-update")
 os.makedirs(UP, exist_ok=True)
 with open(os.path.join(UP, "late-message.txt"), "w", encoding="utf-8", newline="\n") as f:
-    f.write("""26/11/2026, 09:50 - Coordinator: Capstone Presentation starts at 10:30
-26/11/2026, 11:15 - Ravi: Your presentation went well
-26/11/2026, 12:40 - Prof Rao: Notice board says Capstone Presentation cancelled
+    f.write("""26/11/2026, 09:52 - Coordinator: Capstone Presentation rescheduled to 10:30
+26/11/2026, 11:15 - Ravi: Your capstone presentation went well
+26/11/2026, 12:40 - Prof Rao: Sorry, the Capstone Presentation was not cancelled
 """)
 print(len(os.listdir(OUT)), "artifacts in", os.path.normpath(OUT))

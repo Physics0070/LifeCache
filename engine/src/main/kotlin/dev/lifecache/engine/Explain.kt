@@ -15,6 +15,7 @@ data class Experiment(val claims: List<ClaimChange>, val headlines: List<Pair<St
 fun compare(a: Reconstruction, b: Reconstruction): Experiment {
     val after = b.stories.associateBy { it.id }
     val alive = b.signals.map { it.id }.toSet()
+    val old = a.signals.map { it.id }.toSet()
     val out = mutableListOf<ClaimChange>()
     val heads = mutableListOf<Pair<String, String>>()
     for (s in a.stories) {
@@ -31,6 +32,8 @@ fun compare(a: Reconstruction, b: Reconstruction): Experiment {
                 if (lost.isNotEmpty() && g.supports.isEmpty()) "all ${f.supports.size} supporting item${if (f.supports.size == 1) " was" else "s were"} removed"
                 else if (lost.isNotEmpty()) "${lost.size} of ${f.supports.size} supporting items were removed" else null,
                 if (freed.isNotEmpty()) "${freed.size} opposing item${if (freed.size == 1) " was" else "s were"} removed" else null,
+                g.supports.count { it !in old }.takeIf { it > 0 }?.let { "$it new supporting item${if (it == 1) "" else "s"}" },
+                g.contradicts.count { it !in old }.takeIf { it > 0 }?.let { "$it new opposing item${if (it == 1) "" else "s"}" },
             ).joinToString(" and ").ifEmpty { "evidence it depends on changed" }
             out += ClaimChange(s.topic, f.text, f.score, g.score, f.status, g.status, why.replaceFirstChar { it.uppercase() })
         }
@@ -137,7 +140,7 @@ fun respond(q: String, r: Reconstruction, clock: Clock, zone: ZoneId, context: S
     val day = parseQuery(q, clock).date
     val story = named.sortedBy { st -> if (day == null || Instant.ofEpochMilli(st.span.start).atZone(zone).toLocalDate() == day) 0 else 1 }.firstOrNull()
         ?: r.stories.firstOrNull { it.eventId == context && (Regex("\\b(it|that|this)\\b").containsMatchIn(s) || s.split(" ").size <= 4) }
-    fun line(id: String) = r.events.firstOrNull { e -> !e.isPlan && id in e.supports }?.let { e ->
+    fun line(id: String) = (r.events.firstOrNull { it.id.startsWith("ev:$id:") && !it.isPlan } ?: r.events.firstOrNull { e -> !e.isPlan && id in e.supports })?.let { e ->
         val sig = r.signals.first { it.id == id }
         Line(if (sig.text.isBlank()) e.title else "${e.title}: “${sig.text.trim().replace('\n', ' ').take(90)}”", e.id, e.status)
     }

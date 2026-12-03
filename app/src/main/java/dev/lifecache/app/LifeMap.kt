@@ -127,6 +127,7 @@ fun RouteCanvas(d: DayReport, modifier: Modifier, interactive: Boolean, selected
         val pos = markers(pr, w, h, 62.dp.toPx())
         d.visits.filter { until == null || it.span.start <= until }.groupBy { it.name }.forEach { (n, vs) ->
             val c = pos.getValue(n)
+            if (c.x !in -20f..w + 20f || c.y !in -20f..h + 20f) return@forEach
             val truth = at(vs.first().geo)
             val on = vs.any { it.id == selected } || frame?.visit?.name == n
             val rad = (if (on) 18 else 14).dp.toPx()
@@ -187,13 +188,6 @@ fun MapScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit, onEvent: (Strin
         Box(Modifier.weight(1f).fillMaxWidth().padding(Gap.s).clip(Corner).background(p.raised)) {
             RouteCanvas(d, Modifier.fillMaxSize(), true, place, if (replay) time else null, frame, zoom, pan,
                 { z, drag -> zoom = (zoom * z).coerceIn(1f, 24f); pan += drag }, { place = it })
-            Column(Modifier.align(Alignment.TopEnd).padding(Gap.s), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                fun scaleBy(f: Float) { val old = zoom; zoom = (zoom * f).coerceIn(1f, 24f); pan *= zoom / old }
-                listOf("+" to "Zoom in", "−" to "Zoom out", "Fit" to "Show the whole day").forEach { (t, desc) ->
-                    FilledTonalButton({ when (t) { "+" -> scaleBy(1.6f); "−" -> scaleBy(1 / 1.6f); else -> { zoom = 1f; pan = Offset.Zero } } },
-                        Modifier.size(52.dp, 48.dp).semantics { contentDescription = desc }, contentPadding = PaddingValues(0.dp)) { Text(t) }
-                }
-            }
         }
         Column(Modifier.padding(Gap.edge, Gap.s), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (frame != null && win != null) {
@@ -209,7 +203,14 @@ fun MapScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit, onEvent: (Strin
                 Slider(time.toFloat() - win.start, { time = win.start + it.toLong(); playing = false }, valueRange = 0f..(win.end - win.start).toFloat(), modifier = Modifier.semantics { contentDescription = "Time of day" })
                 frame.events.lastOrNull()?.let { e -> TextButton({ onEvent(e.id) }) { Text("${clockText(e.span, vm.zone)}  ${e.title}") } } ?: Spacer(Modifier.height(48.dp))
             } else Soft("Solid: recorded. Long dashes: estimated between distant samples. Dots: not recorded. Squares: geotagged photos. An offline sketch from real coordinates, without streets.")
-            if (win != null) Row(horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+                fun scaleBy(f: Float) { val old = zoom; zoom = (zoom * f).coerceIn(1f, 24f); pan *= zoom / old }
+                listOf("+" to "Zoom in", "−" to "Zoom out", "Fit" to "Show the whole day").forEach { (t, desc) ->
+                    FilledTonalButton({ when (t) { "+" -> scaleBy(1.6f); "−" -> scaleBy(1 / 1.6f); else -> { zoom = 1f; pan = Offset.Zero } } },
+                        Modifier.widthIn(min = 52.dp).heightIn(min = 48.dp).semantics { contentDescription = desc }, contentPadding = PaddingValues(8.dp)) { Text(t) }
+                }
+                if (win == null) return@FlowRow
                 if (replay) Button({ playing = !playing }, Modifier.heightIn(min = 48.dp)) { Text(if (playing) "Pause" else "Play") }
                 OutlinedButton({ replay = !replay; playing = false; time = win.start }, Modifier.heightIn(min = 48.dp)) { Text(if (replay) "Leave replay" else "Replay the day") }
             }

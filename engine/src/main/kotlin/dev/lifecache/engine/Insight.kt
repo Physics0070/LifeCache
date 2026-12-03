@@ -100,7 +100,7 @@ fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<
                 if (sup.isEmpty()) null else (score(sup, emptyList(), signals, cfg).score * factor - 20 * con.map { signals.getValue(it.signalId).sourceId }.distinct().size.coerceAtMost(2)).roundToInt().coerceIn(0, 100),
                 span, ids(sup), ids(con), why, limits, missing)
         val startedWords = happened.filter { STARTED.containsMatchIn(it.value) }
-        val where = there.ifEmpty { away }
+        val where = there.ifEmpty { away }.ifEmpty { at } // a named place still says where you were, even if the planned room has no coordinates
         val facets = listOf(
             facet("SCHEDULE", "It was scheduled" + (if (p.value.isNotBlank()) " at ${p.value}" else ""), listOf(p), moved, p.span, Status.OBSERVED, 1.0, "A calendar entry records the plan.", "A plan is not attendance.", "Nothing more is needed for the plan itself."),
             facet("LOCATION", if (where.isEmpty()) "Where you were" else "You were at ${where.first().value}", where, emptyList(), where.firstOrNull()?.span ?: p.span, Status.OBSERVED, 1.0,

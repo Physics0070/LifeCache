@@ -82,6 +82,18 @@ class ExplainTest {
         assertTrue(a.lines.mapNotNull { it.eventId }.all { it in ids })
     }
 
+    @Test fun namedPlaceAnswersWhereEvenWithoutCoordinates() {
+        val p = plan.copy(place = "Room 204")
+        val v = s("v", Modality.VOICE, 10, "We are in the College now", mi = 5)
+        val f = reconstruct(listOf(track.copy(track = track.track.take(2)), p, v)).stories.single().facets.first { it.type == "LOCATION" }
+        assertEquals("You were at College", f.text)
+    }
+
+    @Test fun quotesCarryTheirOwnEvent() {
+        val r = reconstruct(all)
+        respond("What happened during my presentation last Thursday?", r, clock, z).lines.filter { "“" in it.text }.forEach { l -> assertTrue(l.eventId!!.startsWith("ev:"), l.toString()) }
+    }
+
     @Test fun followUpUsesContext() {
         assertEquals("ev:p:PLANNED:0", ask("Why?", "ev:p:PLANNED:0").topicEventId)
         assertTrue(ask("What contradicts it?", "ev:p:PLANNED:0").direct.startsWith("No evidence contradicts"))
