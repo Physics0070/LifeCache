@@ -17,7 +17,7 @@ fun reconstruct(
     val aligned = if (Part.CLOCK_REPAIR in cfg.off) kept else alignClocks(kept, cfg)
     val usable = aligned.filter { it.track.isEmpty() } + tracks.flatMap { stays(it, cfg) }
     val (dated, undated) = usable.partition { it.span != null }
-    val dup = if (Part.COPY_DETECTION in cfg.off) emptyMap() else duplicates(dated)
+    val dup = if (Part.COPY_DETECTION in cfg.off) emptyMap() else copies(kept.filter { it.track.isEmpty() }, dated)
     val unique = dated.filter { it.id !in dup }
     val byId = dated.associateBy { it.id }
     val (episodes, merges) = cluster(unique, track, cfg)
@@ -91,6 +91,22 @@ fun reconstruct(
         dated, undated, claims, events.sortedWith(compareBy({ it.span.start }, { it.span.end }, { it.id })),
         episodes, merges, conflicts, dup, track, stories(claims, byId, assertions, cfg),
     )
+}
+
+/**
+ * Copies are matched on original times first: repairing one camera's clock moves its photo, but a forwarded copy keeps the
+ * wrong time and would otherwise look like a second witness. The repaired original represents the group.
+ */
+private fun copies(original: List<Signal>, aligned: List<Signal>): Map<String, String> {
+    val repaired = aligned.filter { it.adjustmentMs != 0L }.map { it.id }.toSet()
+    val out = HashMap<String, String>()
+    duplicates(original).entries.groupBy({ it.value }, { it.key }).forEach { (rep, others) ->
+        val all = (listOf(rep) + others).sorted()
+        val main = all.firstOrNull { it in repaired } ?: rep
+        all.filter { it != main }.forEach { out[it] = main }
+    }
+    out += duplicates(aligned.filter { it.id !in out })
+    return out.mapValues { (_, v) -> out[v] ?: v }
 }
 
 private fun wins(c: Contradiction, ids: Set<String>) = when (c.assertion?.choice) {

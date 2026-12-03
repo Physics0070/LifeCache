@@ -64,6 +64,19 @@ class EngineTest {
         assertNotNull(out.first().adjustmentReason)
     }
 
+    @Test fun forwardedCopyOfAMisclockedPhotoIsStillACopy() {
+        val late = listOf(
+            sig("p1", Modality.PHOTO, 11, 55, "poster", src = "cam", geo = between(3)),
+            sig("p2", Modality.PHOTO, 11, 37, "gate", src = "cam", geo = home),
+        )
+        val base = reconstruct(listOf(track()) + late)
+        listOf("aa-copy", "zz-copy").forEach { id -> // whichever id sorts first, the repaired original must stay the representative
+            val r = reconstruct(listOf(track()) + late + late[0].copy(id = id, artifactId = id, sourceId = "forwarded", geo = null))
+            assertEquals("p1", r.duplicates[id])
+            assertEquals(base.events.map { it.id to it.score?.score }, r.events.map { it.id to it.score?.score })
+        }
+    }
+
     @Test fun badCameraClockDoesNotPenaliseGps() {
         val late = listOf(
             sig("p1", Modality.PHOTO, 11, 55, "a", src = "cam", geo = between(3)),

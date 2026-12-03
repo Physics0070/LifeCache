@@ -58,6 +58,15 @@ private fun sensitivity() = buildString {
     appendLine()
     if (moved.isEmpty()) appendLine("No headline changed at 20%.") else { appendLine("Headlines that changed at 20%:"); moved.entries.sortedByDescending { it.value }.take(6).forEach { appendLine("- ${it.key} (${it.value} of 400)") } }
     appendLine()
+    appendLine("Matching under pressure: the 200 recurring-event cases have ten rival plans each, 40 settings per row."); appendLine()
+    appendLine("| Each weight changed by up to | Right event | Wrong event | Abstained |"); appendLine("|---|---|---|---|")
+    for (by in listOf(.2, .5)) {
+        val r = Random(778)
+        val l = (1..40).map { instanceRun(vary(r, by)) }
+        val t = l.sumOf { it.total }
+        appendLine("| ${(by * 100).toInt()}% | ${pct(l.sumOf { it.right }, t)} | ${pct(l.sumOf { it.wrong + it.spread }, t)} | ${pct(l.sumOf { it.abstained }, t)} |")
+    }
+    appendLine()
     appendLine("Status comes from rules about what kind of evidence exists, so it should barely depend on weights; scores should move. Grouping thresholds, varied one at a time:"); appendLine()
     appendLine("| Threshold | -50% | -20% | chosen | +20% | +50% |"); appendLine("|---|---|---|---|---|---|")
     fun f1(c: EngineConfig) = n(Result().also { s -> (devScenarios() + heldOutScenarios()).forEach { s.add(evaluate(it, c)) } }.cluster.f ?: 0.0)
@@ -128,4 +137,6 @@ fun robustnessReport() = buildString {
     appendLine("## Random days"); appendLine()
     appendLine("`RandomWorldTest` checks 11 rules on 300 seeded random days with every test run. Its first run failed two rules: \"Is physics class cancelled\" was read as a")
     appendLine("cancellation, and a copy of a copy counted as new evidence. Both were reproduced as tests and fixed.")
+    appendLine("900 further days then exposed a third: a forwarded copy of a photo whose camera clock was repaired counted as a second witness (3 days). After that fix,")
+    appendLine("those 900 and 900 more unseen days passed all 11 rules (run on 3 Dec with SEED_BASE 100001, 500001, 900001, 2000001, 3000001, 4000001).")
 }

@@ -76,6 +76,9 @@ opposing items removed or added. Reality Diff can step through every import, bec
 | 3 Dec | "Where you were" uses named places when the planned room has no coordinates | Seen on the emulator |
 | 3 Dec | Separate layers for LifeCore and map, and ahead-of-time compile | No measurable change in janky frames; Android Settings is the same on this emulator, so the change was reverted |
 | 3 Dec | Conflict pairs about one question are shown as one group | Display only: every pair is kept, and new evidence reopens a decided group |
+| 3 Dec | 300 random days, 11 rules | Two failures: bare "Is physics class cancelled", and a copy of a copy. Fixed after red tests |
+| 3 Dec | 900 more days | A forwarded copy of a clock-repaired photo counted twice (3 days). Copies are now matched on original times too; 900 unseen days pass |
+| 3 Dec | Weights and parts made switchable for study | All evaluation results identical before and after |
 
 ## What the first held-out run meant
 The first design's settings did not generalise. Scenarios 8-10 are now seen, so any later clustering change needs new held-out cases,

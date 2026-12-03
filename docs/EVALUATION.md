@@ -46,7 +46,7 @@ Failures:
 
 | Signals | Median ms | Worst of 15 ms |
 |---|---|---|
-| 100 | 38.43 | 135.17 |
-| 1000 | 162.31 | 333.19 |
+| 100 | 33.46 | 147.81 |
+| 1000 | 146.79 | 276.69 |
 
 Configuration: segmentGapMin=30, topicLink=0.1, placeVetoM=500.0

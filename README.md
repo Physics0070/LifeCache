@@ -66,11 +66,12 @@ gradlew :engine:test :app:assembleRelease
 gradlew :evaluation:run --args=report
 gradlew :evaluation:run --args=upgrade
 gradlew :evaluation:run --args=semantics
+gradlew :evaluation:run --args=robustness
 ```
 The release build is signed with the local debug key so it can be installed for judging. It is not a Play Store key.
 
 ## Evaluation and limits
-See [EVALUATION_SEMANTICS.md](docs/EVALUATION_SEMANTICS.md), [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EVALUATION.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [ROADMAP.md](docs/ROADMAP.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
+See [EVALUATION_ROBUSTNESS.md](docs/EVALUATION_ROBUSTNESS.md), [EVALUATION_SEMANTICS.md](docs/EVALUATION_SEMANTICS.md), [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EVALUATION.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [ROADMAP.md](docs/ROADMAP.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
 **lost** to the time-only baseline and the redesign that followed.
 - Data is synthetic and authored with the project; it does not show real-world accuracy.
 - Tested on one API 35 emulator. Not tested on a physical phone or with TalkBack.

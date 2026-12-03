@@ -66,6 +66,6 @@ Ten plans each: two titles on five consecutive days. Messages use today, tomorro
 
 | Records | One experiment: rebuild and compare, median of 5 |
 |---|---|
-| 100 | 51.40 ms |
-| 1000 | 405.41 ms |
-| 5000 | 599.90 ms |
+| 100 | 63.79 ms |
+| 1000 | 376.81 ms |
+| 5000 | 600.66 ms |
