@@ -5,6 +5,7 @@ import java.time.ZoneId
 
 private val OWNER = setOf("me", "you", "i")
 private val PRESENCE = Regex("\\b(i'?m|i am|we are|we're|inside|reached|arrived|currently|standing in|here in|here at)\\b", RegexOption.IGNORE_CASE)
+private val BACK_REF = Regex("\\b(it|that|this)\\b", RegexOption.IGNORE_CASE)
 private val RELOCATE = Regex("\\b(moved|shifted|changed|relocated) to\\b", RegexOption.IGNORE_CASE)
 private val NOT_THERE = Regex("\\b(not|never|no longer|isn't|wasn't|aren't|near|nearby|towards|leaving|left)\\b", RegexOption.IGNORE_CASE)
 
@@ -46,7 +47,7 @@ fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim>
             val words = tokens(line).toSet()
             val named = words.filter { w -> plans.isNotEmpty() && w in index.vocabulary }.toSet()
             // "It was cancelled" refers back to the subject of the previous clause, if there was one.
-            val subject = named.ifEmpty { if (Regex("\\b(it|that|this)\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) lastTopic else emptySet() }
+            val subject = named.ifEmpty { if (BACK_REF.containsMatchIn(line)) lastTopic else emptySet() }
             if (named.isNotEmpty()) lastTopic = named
             val st = interpret(line, subject)
             val states = st.type !in setOf(StatementType.QUESTION, StatementType.HYPOTHETICAL, StatementType.SUGGESTION) && !st.hedged

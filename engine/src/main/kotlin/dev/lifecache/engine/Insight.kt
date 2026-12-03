@@ -99,7 +99,7 @@ fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<
             Facet("${p.id}|$type", type, text, if (sup.isEmpty()) Status.UNKNOWN else if (con.isNotEmpty()) Status.CONFLICTING else st,
                 if (sup.isEmpty()) null else (score(sup, emptyList(), signals, cfg).score * factor - 20 * con.map { signals.getValue(it.signalId).sourceId }.distinct().size.coerceAtMost(2)).roundToInt().coerceIn(0, 100),
                 span, ids(sup), ids(con), why, limits, missing)
-        val startedWords = happened.filter { Regex("\\b(started|began)\\b.*\\d", RegexOption.IGNORE_CASE).containsMatchIn(it.value) }
+        val startedWords = happened.filter { STARTED.containsMatchIn(it.value) }
         val where = there.ifEmpty { away }
         val facets = listOf(
             facet("SCHEDULE", "It was scheduled" + (if (p.value.isNotBlank()) " at ${p.value}" else ""), listOf(p), moved, p.span, Status.OBSERVED, 1.0, "A calendar entry records the plan.", "A plan is not attendance.", "Nothing more is needed for the plan itself."),
@@ -116,6 +116,7 @@ fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<
     }
 }
 
+private val STARTED = Regex("\\b(started|began)\\b.*\\d", RegexOption.IGNORE_CASE)
 private fun clockOf(p: Claim, signals: Map<String, Signal>) =
     java.time.Instant.ofEpochMilli(p.span.start).atZone(java.time.ZoneId.of(signals.getValue(p.signalId).zone)).toLocalTime().toString().take(5)
 

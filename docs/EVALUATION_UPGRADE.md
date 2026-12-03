@@ -62,6 +62,6 @@ JVM on an i7-13620H laptop with 16 GB RAM while an Android emulator was open, so
 
 | Dated records over days | Reconstruct median ms (5 runs) | One question ms | Peak heap MB |
 |---|---|---|---|
-| 102 | 28.21 | 34.06 | 86 |
-| 1020 | 108.63 | 79.87 | 69 |
-| 10200 | 4353.88 | 18.70 | 256 |
+| 102 | 68.33 | 118.20 | 77 |
+| 1020 | 319.56 | 38.04 | 82 |
+| 10200 | 1468.97 | 18.83 | 133 |
