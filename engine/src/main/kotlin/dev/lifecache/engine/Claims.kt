@@ -10,7 +10,7 @@ private val RELOCATE = Regex("\\b(moved|shifted|changed|relocated) to\\b", Regex
 private val NOT_THERE = Regex("\\b(not|never|no longer|isn't|wasn't|aren't|near|nearby|towards|leaving|left)\\b", RegexOption.IGNORE_CASE)
 
 /** Turns signals into small typed statements. A calendar entry only ever yields a PLANNED claim. */
-fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim> {
+fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>, cfg: EngineConfig = EngineConfig()): List<Claim> {
     val plans = signals.filter { it.modality == Modality.CALENDAR && it.span != null }
     val places = (waypoints.map { it.name } + plans.mapNotNull { it.place }).distinct().sortedByDescending { it.length }
     fun geoOf(place: String) = waypoints.firstOrNull { samePlace(it.name, place) }?.geo
@@ -49,10 +49,10 @@ fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim>
             // "It was cancelled" refers back to the subject of the previous clause, if there was one.
             val subject = named.ifEmpty { if (BACK_REF.containsMatchIn(line)) lastTopic else emptySet() }
             if (named.isNotEmpty()) lastTopic = named
-            val st = interpret(line, subject)
+            val st = if (Part.STATEMENT_READING in cfg.off) keywordStatement(line) else interpret(line, subject)
             val states = st.type !in setOf(StatementType.QUESTION, StatementType.HYPOTHETICAL, StatementType.SUGGESTION) && !st.hedged
             val place = places.firstOrNull { line.contains(it, ignoreCase = true) }
-            val m = if (subject.isEmpty()) Match(null, emptyList()) else index.resolve(subject, st, span)
+            val m = if (subject.isEmpty()) Match(null, emptyList()) else if (Part.EVENT_MATCHING in cfg.off) index.nearest(subject, span) else index.resolve(subject, st, span, cfg)
             val plan = m.plan
             val ownWords = s.modality == Modality.VOICE || (s.modality == Modality.CHAT && s.sender?.lowercase() in OWNER)
             if (place != null && states && !NOT_THERE.containsMatchIn(line)) {

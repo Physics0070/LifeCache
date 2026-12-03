@@ -112,6 +112,13 @@ fun interpret(clause: String, topic: Set<String> = emptySet()): Statement {
     return st(StatementType.UNKNOWN, Effect.NONE)
 }
 
+/** For the ablation study only: what plain keywords would conclude. */
+fun keywordStatement(clause: String): Statement {
+    val s = clause.lowercase()
+    val e = if ("cancel" in s || "called off" in s) Effect.CANCELLED else if ("rescheduled" in s || "postponed" in s || "moved to" in s) Effect.RESCHEDULED else Effect.OCCURRED
+    return Statement(clause, StatementType.ASSERTION, e, false)
+}
+
 private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 
 private val ISO_DAY = Regex("\\b(\\d{4})-(\\d{2})-(\\d{2})\\b")
@@ -171,7 +178,11 @@ class PlanIndex(val plans: List<Signal>) {
      * score = .5 text + .4 time + .1 each for a matching clock time or place. A stated day is a hard limit.
      * A runner-up within .12 makes the reference ambiguous, and then it is attached to nothing.
      */
-    fun resolve(said: Set<String>, st: Statement, written: Span): Match {
+    /** For the ablation study only: the closest plan in time that shares any word. */
+    fun nearest(said: Set<String>, written: Span): Match =
+        said.flatMap { byWord[it].orEmpty() }.distinctBy { it.id }.minWithOrNull(compareBy({ it.span!!.gapTo(written) }, { it.id })).let { Match(it, listOfNotNull(it)) }
+
+    fun resolve(said: Set<String>, st: Statement, written: Span, cfg: EngineConfig = EngineConfig()): Match {
         val past = st.effect == Effect.OCCURRED || st.effect == Effect.NOT_OCCURRED
         val toDay = st.effect == Effect.RESCHEDULED && TO_DAY.containsMatchIn(st.text) // that day is the new one, not the one meant
         val week = 7 * 24 * HOUR
@@ -188,12 +199,12 @@ class PlanIndex(val plans: List<Signal>) {
             if (!past && written.start > p.span.end && stated == null) time *= .6 // news about a plan usually comes before it
             val text = textScore(p, said)
             val clock = timeIn(st.text, day.toLocalTime())
-            val bonus = (if (clock != null && st.effect != Effect.RESCHEDULED && clock == day.toLocalTime()) .1 else 0.0) +
-                (if (p.place != null && st.text.contains(p.place, true)) .1 else 0.0)
-            p to .5 * text + .4 * time + bonus
+            val bonus = (if (clock != null && st.effect != Effect.RESCHEDULED && clock == day.toLocalTime()) cfg.mBonus else 0.0) +
+                (if (p.place != null && st.text.contains(p.place, true)) cfg.mBonus else 0.0)
+            p to cfg.mText * text + cfg.mTime * time + bonus
         }.sortedWith(compareBy({ -it.second }, { it.first.id }))
         val top = scored.firstOrNull() ?: return Match(null, emptyList())
-        val close = scored.filter { top.second - it.second < .12 }.map { it.first }
+        val close = scored.filter { top.second - it.second < cfg.mClose }.map { it.first }
         return if (close.size == 1) Match(top.first, close) else Match(null, close)
     }
 }

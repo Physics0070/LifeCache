@@ -92,12 +92,20 @@ data class Reconstruction(
     val track: List<TrackPoint> = emptyList(), val stories: List<Story> = emptyList(),
 )
 
+/** Parts that the evaluation can switch off to measure what each one contributes. The app never does. */
+enum class Part { CLOCK_REPAIR, TRACK_CLEANING, COPY_DETECTION, STATEMENT_READING, EVENT_MATCHING }
+
 /** Every tunable number lives here. Changes are logged in docs/ALGORITHMS.md. */
 data class EngineConfig(
     val segmentGapMs: Long = 30 * MIN, val topicLink: Double = .10, val placeVetoM: Double = 500.0,
     val planMarginMs: Long = 15 * MIN, val maxEpisodeMs: Long = 8 * HOUR,
     val gapMs: Long = 20 * MIN, val stayRadiusM: Double = 120.0, val stayMinMs: Long = 8 * MIN,
     val trackBreakMs: Long = 15 * MIN,
+    val off: Set<Part> = emptySet(),
+    val wReliability: Double = .35, val wCorroboration: Double = .30, val wPrecision: Double = .20, val wRelevance: Double = .15,
+    val penalty: Double = 20.0,
+    val firm: Double = .85, val tentative: Double = .35, val replan: Double = .75, val presence: Double = .70,
+    val mText: Double = .5, val mTime: Double = .4, val mBonus: Double = .1, val mClose: Double = .12,
     val maxAccuracyM: Double = 100.0, val maxSpeedMps: Double = 70.0, val placeNameM: Double = 150.0,
     val reliability: Map<Modality, Double> = mapOf(
         Modality.GPS to .90, Modality.PHOTO to .85, Modality.APP to .80, Modality.SCREENSHOT to .75,

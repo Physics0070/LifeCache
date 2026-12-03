@@ -10,19 +10,19 @@ fun reconstruct(
     excludedArtifacts: Set<String> = emptySet(), cfg: EngineConfig = EngineConfig(), labels: List<Waypoint> = emptyList(),
 ): Reconstruction {
     val kept = input.filter { it.artifactId !in excludedArtifacts }.distinctBy { it.id }.sortedBy { it.id }
-        .map { s -> if (s.track.isEmpty()) s else s.copy(track = cleanTrack(s.track, cfg), waypoints = labels + s.waypoints) }
+        .map { s -> if (s.track.isEmpty()) s else s.copy(track = if (Part.TRACK_CLEANING in cfg.off) s.track.sortedBy { it.time }.distinctBy { it.time } else cleanTrack(s.track, cfg), waypoints = labels + s.waypoints) }
     val tracks = kept.filter { it.track.isNotEmpty() }
     val track = tracks.flatMap { it.track }.sortedBy { it.time }.distinctBy { it.time }
     val waypoints = (labels + tracks.flatMap { it.waypoints }).distinct()
-    val aligned = alignClocks(kept, cfg)
+    val aligned = if (Part.CLOCK_REPAIR in cfg.off) kept else alignClocks(kept, cfg)
     val usable = aligned.filter { it.track.isEmpty() } + tracks.flatMap { stays(it, cfg) }
     val (dated, undated) = usable.partition { it.span != null }
-    val dup = duplicates(dated)
+    val dup = if (Part.COPY_DETECTION in cfg.off) emptyMap() else duplicates(dated)
     val unique = dated.filter { it.id !in dup }
     val byId = dated.associateBy { it.id }
     val (episodes, merges) = cluster(unique, track, cfg)
     val epOf = episodes.flatMap { e -> e.signalIds.map { it to e.id } }.toMap()
-    val claims = extractClaims(unique, waypoints)
+    val claims = extractClaims(unique, waypoints, cfg)
     val conflicts = detectContradictions(claims, byId, assertions)
 
     val copiesOf = dup.entries.groupBy({ it.value }, { it.key })
@@ -113,13 +113,13 @@ fun score(cs: List<Claim>, conflicts: List<Contradiction>, signals: Map<String, 
     val pen = conflicts.groupBy { c -> signals.getValue((if (c.a.id in ids) c.b else c.a).signalId).sourceId }.values.map { g ->
         g.maxOf<Contradiction, Int> { c ->
             val decided = c.assertion?.choice == Choice.PREFER_A || c.assertion?.choice == Choice.PREFER_B
-            if (c.type == ConflictType.TEMPORAL) 10 else if (wins(c, ids)) 0 else if (decided) 40 else 20
+            if (c.type == ConflictType.TEMPORAL) (cfg.penalty / 2).roundToInt() else if (wins(c, ids)) 0 else if (decided) 40 else cfg.penalty.roundToInt()
         }
     }.sum().coerceAtMost(40)
-    val raw = 100 * (.35 * rel + .30 * cor + .20 * prec + .15 * relv) - pen
+    val raw = 100 * (cfg.wReliability * rel + cfg.wCorroboration * cor + cfg.wPrecision * prec + cfg.wRelevance * relv) - pen
     return ScoreBreakdown(
         raw.roundToInt().coerceIn(0, 100), rel, cor, prec, relv, pen, n,
-        "100 x (.35 x %.2f + .30 x %.2f + .20 x %.2f + .15 x %.2f) - %d".format(java.util.Locale.ROOT, rel, cor, prec, relv, pen),
+        "100 x (%.2f x %.2f + %.2f x %.2f + %.2f x %.2f + %.2f x %.2f) - %d".format(java.util.Locale.ROOT, cfg.wReliability, rel, cfg.wCorroboration, cor, cfg.wPrecision, prec, cfg.wRelevance, relv, pen),
     )
 }
 

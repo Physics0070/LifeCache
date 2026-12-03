@@ -46,25 +46,25 @@ fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<
         fun read(kind: String, title: String, strength: Double, sup: List<Claim>, con: List<Claim>, why: String, help: String) {
             if (sup.isEmpty()) return
             val raw = score(sup, emptyList(), signals, cfg).score
-            val against = con.map { signals.getValue(it.signalId).sourceId }.distinct().size * 20
-            out += Reading(kind, title, (strength * raw - against.coerceAtMost(40)).roundToInt().coerceIn(0, 90), ids(sup), ids(con), why, help)
+            val against = con.map { signals.getValue(it.signalId).sourceId }.distinct().size * cfg.penalty
+            out += Reading(kind, title, (strength * raw - against.coerceAtMost(40.0)).roundToInt().coerceIn(0, 90), ids(sup), ids(con), why, help)
         }
-        read("OCCURRED", "${p.topic} took place", .85, happened, cancelled + notHappened + away,
+        read("OCCURRED", "${p.topic} took place", cfg.firm, happened, cancelled + notHappened + away,
             "Statements or recordings from that time support it.", "A second independent recording or message from that time.")
-        if (happened.isEmpty()) read("MAYBE_OCCURRED", "${p.topic} may have taken place", .35, of(Predicate.OCCURRED, true), cancelled + notHappened,
+        if (happened.isEmpty()) read("MAYBE_OCCURRED", "${p.topic} may have taken place", cfg.tentative, of(Predicate.OCCURRED, true), cancelled + notHappened,
             "Someone says so only tentatively.", "A firm statement or a recording from that time.")
-        read("NOT_OCCURRED", "${p.topic} was missed or did not take place", .85, notHappened, happened.filter { it.direct },
+        read("NOT_OCCURRED", "${p.topic} was missed or did not take place", cfg.firm, notHappened, happened.filter { it.direct },
             "A source says it did not happen or was not attended.", "A recording or message from that time.")
-        read("CANCELLED", "${p.topic} was cancelled", .85, cancelled, happened + stillOn,
+        read("CANCELLED", "${p.topic} was cancelled", cfg.firm, cancelled, happened + stillOn,
             "A source states that it was cancelled.", "An updated calendar entry, or a message confirming the cancellation.")
-        if (cancelled.isEmpty()) read("MAYBE_CANCELLED", "${p.topic} may have been cancelled", .35, of(Predicate.CANCELLED, true), happened + stillOn,
+        if (cancelled.isEmpty()) read("MAYBE_CANCELLED", "${p.topic} may have been cancelled", cfg.tentative, of(Predicate.CANCELLED, true), happened + stillOn,
             "A source only suggests it; nothing confirms it.", "A firm cancellation message or calendar update.")
         moved.groupBy { it.value }.forEach { (t, l) ->
-            read("RESCHEDULED", "${p.topic} was rescheduled to $t", .75, l, emptyList(), "A message gives a different planned time. It does not show that the activity happened then.", "The calendar update, or a photo taken at the new time.")
+            read("RESCHEDULED", "${p.topic} was rescheduled to $t", cfg.replan, l, emptyList(), "A message gives a different planned time. It does not show that the activity happened then.", "The calendar update, or a photo taken at the new time.")
         }
-        read("ELSEWHERE", "You were away from ${p.value}; it may have been remote, moved or missed", .7, away, there,
+        read("ELSEWHERE", "You were away from ${p.value}; it may have been remote, moved or missed", cfg.presence, away, there,
             "Location records are too far from the planned place. Remote attendance or GPS error is still possible.", "A meeting link, a message about joining remotely, or a photo from that time.")
-        if (happened.isEmpty()) read("PRESENT", "You were at ${there.firstOrNull()?.value ?: p.value}, but whether ${p.topic} happened is unknown", .7, there, cancelled,
+        if (happened.isEmpty()) read("PRESENT", "You were at ${there.firstOrNull()?.value ?: p.value}, but whether ${p.topic} happened is unknown", cfg.presence, there, cancelled,
             "Being at the place does not show that the activity happened.", "A photo, note or message about the activity itself.")
 
         val ranked = out.sortedWith(compareBy({ -it.score }, { r -> -r.supports.maxOf { signals.getValue(it).span!!.start } }, { it.kind }, { it.title }))
@@ -97,7 +97,7 @@ fun stories(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<
 
         fun facet(type: String, text: String, sup: List<Claim>, con: List<Claim>, span: Span, st: Status, factor: Double, why: String, limits: String, missing: String) =
             Facet("${p.id}|$type", type, text, if (sup.isEmpty()) Status.UNKNOWN else if (con.isNotEmpty()) Status.CONFLICTING else st,
-                if (sup.isEmpty()) null else (score(sup, emptyList(), signals, cfg).score * factor - 20 * con.map { signals.getValue(it.signalId).sourceId }.distinct().size.coerceAtMost(2)).roundToInt().coerceIn(0, 100),
+                if (sup.isEmpty()) null else (score(sup, emptyList(), signals, cfg).score * factor - cfg.penalty * con.map { signals.getValue(it.signalId).sourceId }.distinct().size.coerceAtMost(2)).roundToInt().coerceIn(0, 100),
                 span, ids(sup), ids(con), why, limits, missing)
         val startedWords = happened.filter { STARTED.containsMatchIn(it.value) }
         val where = there.ifEmpty { away }.ifEmpty { at } // a named place still says where you were, even if the planned room has no coordinates
