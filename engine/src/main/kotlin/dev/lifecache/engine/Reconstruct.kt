@@ -243,9 +243,26 @@ fun whatIf(input: List<Signal>, assertions: List<UserAssertion>, removed: Set<St
     return rec to diffEvents(reconstruct(input, assertions, emptySet(), cfg, labels), rec)
 }
 
+/**
+ * Visits are numbered per place, so with less evidence a later visit can inherit an earlier one's number. Across two runs a
+ * visit is the same only when it shares evidence, or the same place and time. Each is used once.
+ */
+fun samePlaceEvents(a: Reconstruction, b: Reconstruction): Map<String, Event> {
+    val left = b.events.filter { it.id.startsWith("at:") }.toMutableList()
+    val out = HashMap<String, Event>()
+    val mine = a.events.filter { it.id.startsWith("at:") }
+    fun take(e: Event, ok: (Event) -> Boolean) { left.firstOrNull { it.place == e.place && ok(it) }?.let { out[e.id] = it; left -= it } }
+    mine.forEach { e -> take(e) { g -> g.supports.any(e.supports::contains) } }
+    mine.filter { it.id !in out }.forEach { e -> take(e) { g -> g.span.overlaps(e.span) } }
+    return out
+}
+
 fun diffEvents(x: Reconstruction, y: Reconstruction): List<Change> {
     val before = x.events.associateBy { it.id }
-    val after = y.events.associateBy { it.id }
+    val pair = samePlaceEvents(x, y)
+    val matched = pair.values.map { it.id }.toSet()
+    val after = y.events.filter { !it.id.startsWith("at:") }.associateBy { it.id } + pair +
+        y.events.filter { it.id.startsWith("at:") && it.id !in matched }.associateBy { if (it.id in before) it.id + ":new" else it.id }
     val diff = (before.keys + after.keys).mapNotNull { k ->
         val b = before[k]
         val a = after[k]

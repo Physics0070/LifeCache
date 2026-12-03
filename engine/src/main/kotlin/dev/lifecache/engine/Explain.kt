@@ -25,10 +25,17 @@ fun compare(a: Reconstruction, b: Reconstruction): Experiment {
         val fs = t.facets.associateBy { it.type }
         for (f in s.facets) {
             val g = fs.getValue(f.type)
-            if (f.score == g.score && f.status == g.status) continue
+            if (f.score == g.score && f.status == g.status && f.text == g.text) continue
             val lost = f.supports.filter { it !in alive }
             val freed = f.contradicts.filter { it !in alive }
+            // A different answer to the same question is a different claim, so both are listed.
+            if (f.text != g.text && f.score != null && g.score != null) {
+                out += ClaimChange(s.topic, f.text, f.score, null, f.status, Status.UNKNOWN, "Its evidence was removed")
+                out += ClaimChange(s.topic, g.text, null, g.score, Status.UNKNOWN, g.status, "Remaining evidence points here instead")
+                continue
+            }
             val why = listOfNotNull(
+                if (lost.isNotEmpty() && lost.size == f.supports.size && g.supports.isNotEmpty()) "other evidence now supports it" else
                 if (lost.isNotEmpty() && g.supports.isEmpty()) "all ${f.supports.size} supporting item${if (f.supports.size == 1) " was" else "s were"} removed"
                 else if (lost.isNotEmpty()) "${lost.size} of ${f.supports.size} supporting items were removed" else null,
                 if (freed.isNotEmpty()) "${freed.size} opposing item${if (freed.size == 1) " was" else "s were"} removed" else null,
@@ -38,9 +45,9 @@ fun compare(a: Reconstruction, b: Reconstruction): Experiment {
             out += ClaimChange(s.topic, f.text, f.score, g.score, f.status, g.status, why.replaceFirstChar { it.uppercase() })
         }
     }
-    val places = b.events.associateBy { it.id }
+    val pair = samePlaceEvents(a, b)
     a.events.filter { it.id.startsWith("at:") }.forEach { e ->
-        val g = places[e.id]
+        val g = pair[e.id]
         if (g?.score?.score != e.score?.score || g?.status != e.status) out += ClaimChange("Location", e.title, e.score?.score, g?.score?.score, e.status, g?.status ?: Status.UNKNOWN,
             if (g == null) "No remaining evidence places you there" else "${e.supports.count { it !in alive }} of ${e.supports.size} supporting items were removed")
     }

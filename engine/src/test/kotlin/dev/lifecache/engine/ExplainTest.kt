@@ -40,6 +40,15 @@ class ExplainTest {
         assertTrue("opposing" in c.reason)
     }
 
+    @Test fun twoVisitsToOnePlaceAreNeverConfused() {
+        val late = (stay(home, at(8), at(9)) + stay(college, at(15), at(17))).let { p -> track.copy(track = p, span = Span(p.first().time, p.last().time)) }
+        val l = listOf(late, s("v", Modality.VOICE, 10, "We are in the College now"))
+        val x = compare(reconstruct(l), reconstruct(l, excludedArtifacts = setOf("v"))).claims.filter { it.claim == "At College" }
+        assertEquals(1, x.size, x.toString()) // only the morning visit changed
+        assertNull(x.single().after)
+        assertTrue(diffEvents(reconstruct(l), reconstruct(l, excludedArtifacts = setOf("v"))).filter { it.title == "At College" }.all { it.after == null })
+    }
+
     @Test fun nothingRemovedNothingChanges() = compare(reconstruct(all), reconstruct(all)).let { assertTrue(it.claims.isEmpty() && it.headlines.isEmpty()) }
 
     @Test fun historyCanCompareAnyTwoImports() {

@@ -120,6 +120,15 @@ class RandomWorldTest {
 
     @Test fun experimentWithNothingRemovedChangesNothing() = each { _, w -> compare(reconstruct(w), reconstruct(w)).let { assertTrue(it.claims.isEmpty() && it.headlines.isEmpty()) } }
 
+    @Test fun losingAllSupportNeverLooksStronger() = each { k, w ->
+        val a = reconstruct(w)
+        val gone = w.filter { Random(k + it.id.hashCode()).nextInt(3) == 0 }.map { it.artifactId }.toSet()
+        compare(a, reconstruct(w, excludedArtifacts = gone)).claims.forEach { c ->
+            val m = Regex("(\\d+) of (\\d+) supporting").find(c.reason) ?: return@forEach
+            if (m.groupValues[1] == m.groupValues[2]) assertNull(c.after, c.toString())
+        }
+    }
+
     @Test fun replayNeverShowsAPositionInsideAGap() = each { k, w ->
         val r = reconstruct(w)
         val rep = dayReport(r, d, z)
