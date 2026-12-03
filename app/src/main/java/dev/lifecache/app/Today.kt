@@ -1,8 +1,9 @@
 package dev.lifecache.app
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,250 +17,218 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.lifecache.engine.*
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.cos
-import kotlin.math.hypot
 
-/** One colour per place, repeated on the map, the bar and the list. */
-@Composable
-private fun palette(): List<Color> = if (androidx.compose.foundation.isSystemInDarkTheme())
-    listOf(Color(0xFF8ED1B5), Color(0xFF9DB7F5), Color(0xFFE9BC6B), Color(0xFFE3A0C2), Color(0xFFB7C97A), Color(0xFF8FC9DB))
-else listOf(Color(0xFF1B4D3E), Color(0xFF2F4FA3), Color(0xFF8A5200), Color(0xFF8A2B5C), Color(0xFF52640F), Color(0xFF0F5F75))
+fun coreState(s: UiState, day: DayReport?): CoreState {
+    if (s.busy != null) return CoreState.WORKING
+    val ids = day?.events?.map { it.id }?.toSet() ?: return CoreState.IDLE
+    val st = s.rec?.stories.orEmpty().filter { it.eventId in ids }
+    return when {
+        st.any { it.status == Status.CONFLICTING } -> CoreState.CONFLICT
+        st.isNotEmpty() && st.all { it.status == Status.UNKNOWN } -> CoreState.UNCERTAIN
+        else -> CoreState.READY
+    }
+}
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TodayScreen(s: UiState, vm: LifeViewModel, onImport: () -> Unit, onOpen: (String) -> Unit, onConflicts: () -> Unit) {
+fun TodayScreen(s: UiState, vm: LifeViewModel, onVault: () -> Unit, onOpen: (String) -> Unit, onStory: (String) -> Unit, onMap: () -> Unit, onGaps: () -> Unit) {
     val d = s.day
-    var open by rememberSaveable { mutableStateOf<String?>(null) }
-    if (d == null && s.busy != null) return // the progress bar above already says what is happening
     if (d == null) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Nothing recorded yet", style = MaterialTheme.typography.headlineMedium)
-            Text("Import evidence, or explore the invented sample day.")
-            Button(onImport, Modifier.heightIn(min = 48.dp)) { Text("Add evidence") }
-            OutlinedButton({ vm.loadSample() }, Modifier.heightIn(min = 48.dp)) { Text("Explore the sample day") }
+        Column(Modifier.fillMaxSize().padding(Gap.l), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            LifeCore(if (s.busy != null) CoreState.WORKING else CoreState.IDLE, s.scoped.size, 180.dp)
+            Spacer(Modifier.height(Gap.l))
+            if (s.busy == null) {
+                Text("Nothing recorded yet", style = MaterialTheme.typography.headlineMedium)
+                Soft("Add evidence, or explore an invented sample day.", Modifier.padding(vertical = Gap.s))
+                Button(onVault, Modifier.heightIn(min = 48.dp)) { Text("Add evidence") }
+                TextButton({ vm.loadSample() }, Modifier.heightIn(min = 48.dp)) { Text("Explore the sample day") }
+            } else Text(s.busy, style = MaterialTheme.typography.titleMedium)
         }
         return
     }
-    val colours = palette()
-    val names = d.visits.map { it.name }.distinct()
-    fun colour(n: String) = colours[names.indexOf(n).coerceAtLeast(0) % colours.size]
-    LazyColumn(contentPadding = PaddingValues(20.dp, 8.dp, 20.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val r = s.rec ?: return
+    val ids = remember(d) { d.events.map { it.id }.toSet() }
+    val stories = r.stories.filter { it.eventId in ids }
+    val top = remember(d, r) { insights(r, d, zone = vm.zone) }
+    val gaps = remember(d, r) { missing(r, d, vm.zone) }
+    var itinerary by rememberSaveable { mutableStateOf(false) }
+    val wide = LocalConfiguration.current.fontScale < 1.4f
+    LazyColumn(contentPadding = PaddingValues(Gap.edge, Gap.s, Gap.edge, 32.dp), verticalArrangement = Arrangement.spacedBy(Gap.m)) {
         item {
             val i = s.days.indexOf(d.date)
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Soft("Offline. Computed on this phone.")
+                    Text(d.date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), style = MaterialTheme.typography.headlineMedium)
+                }
                 IconButton({ vm.showDay(s.days[i - 1]) }, enabled = i > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous recorded day") }
-                Text(d.date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
                 IconButton({ vm.showDay(s.days[i + 1]) }, enabled = i in 0 until s.days.lastIndex) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next recorded day") }
             }
-            FlowRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Figure("${names.size}", if (names.size == 1) "place" else "places")
-                Figure(distanceText(d.metres), "travelled")
-                Figure(durationText(d.stationary), "at places")
-                Figure("${d.coverage}%", "recorded")
+        }
+        item {
+            val st = coreState(s, d)
+            @Composable fun words() = Column {
+                StatusTag(when (st) { CoreState.CONFLICT -> Status.CONFLICTING; CoreState.UNCERTAIN -> Status.UNKNOWN; else -> Status.OBSERVED }, when (st) { CoreState.CONFLICT -> "Sources disagree"; CoreState.UNCERTAIN -> "Not enough evidence"; CoreState.WORKING -> "Reconstructing"; else -> "Reconstructed" })
+                Spacer(Modifier.height(6.dp))
+                Text(top.firstOrNull()?.text ?: "Little is recorded for this day", style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.clickable(enabled = top.firstOrNull()?.eventId != null, onClickLabel = "Open") { top.firstOrNull()?.eventId?.let(onStory) })
+                Soft("${r.signals.size} dated items, ${s.recMs} ms")
             }
+            if (wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap.m)) { LifeCore(st, r.signals.size, 124.dp); words() }
+            else Column { LifeCore(st, r.signals.size, 110.dp); words() }
         }
-        if (d.window != null) item { DayMap(d, ::colour) { open = it } }
-        item { Text(d.text, style = MaterialTheme.typography.bodyLarge) }
-        if (d.window != null) item { TimeBar(d, ::colour) }
-        if (s.rec?.stories.orEmpty().any { st -> d.events.any { it.id == st.eventId } }) {
-            item { Heading("What the evidence says") }
-            items(s.rec!!.stories.filter { st -> d.events.any { it.id == st.eventId } }, key = { it.id }) { st -> StoryRow(st) { onOpen(st.eventId) } }
-        }
-        item { Heading("Your day, stop by stop") }
-        val rows: List<Pair<Long, Any>> = (d.visits.map { it.span.start to it } + d.gaps.map { it.start to it } + d.legs.map { it.span.start to it }).sortedBy { it.first }
-        items(rows) { (_, r) ->
-            when (r) {
-                is Visit -> Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClickLabel = "Open place") { open = r.id }, verticalAlignment = Alignment.CenterVertically) {
-                    Text(clockText(r.span, vm.zone).replace("–", "\n"), Modifier.widthIn(min = 62.dp), fontFamily = FontFamily.Monospace, fontSize = 14.sp)
-                    Column(Modifier.weight(1f)) {
-                        Text("${r.number}. ${r.name}", style = MaterialTheme.typography.titleMedium, color = colour(r.name))
-                        Text("${durationText(r.dwell)} recorded · ${r.events.count { !it.id.startsWith("at:") }} events", style = MaterialTheme.typography.bodyMedium)
+        item {
+            val m = Modifier
+            @Composable fun coverage(mod: Modifier) = Panel(mod, onMap) { Ring(d.coverage, Modifier.size(92.dp), "of the recorded window has location"); Spacer(Modifier.height(6.dp)); Soft("location coverage") }
+            val places = "${d.visits.map { it.name }.distinct().size}"
+            val events = d.events.count { !it.isPlan && it.status != Status.UNKNOWN && !it.id.startsWith("at:") }
+            if (wide) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    coverage(m.weight(1f))
+                    Column(m.weight(1.35f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Metric(if (d.window == null) "–" else places, "places", m.weight(1f), onMap); Metric("$events", "moments", m.weight(1f)) }
+                        Metric(if (d.window == null) "not recorded" else distanceText(d.metres), "travelled", m.fillMaxWidth(), onMap)
                     }
                 }
-                is Leg -> Text("${clockText(r.span, vm.zone)}   moving, about ${distanceText(r.metres)}", style = MaterialTheme.typography.bodyMedium)
-                is Span -> Text("${clockText(r, vm.zone)}   location not recorded", color = tone(Status.UNKNOWN), style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Metric(if (d.window == null) "–" else durationText(d.stationary), "at places", m.weight(1.3f))
+                    Metric(if (d.window == null) "–" else durationText(d.travel), "moving", m.weight(1.2f))
+                    Metric("${gaps.size}", "unresolved", m.weight(1f), onGaps)
+                }
+            } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                coverage(m.fillMaxWidth())
+                listOf(places to "places", distanceText(d.metres) to "travelled", durationText(d.stationary) to "at places", durationText(d.travel) to "moving", "$events" to "moments").forEach { (v, l) -> Metric(v, l, m.fillMaxWidth()) }
+                Metric("${gaps.size}", "unresolved", m.fillMaxWidth(), onGaps)
             }
         }
-        val tips = s.rec?.let { recovery(it) }.orEmpty()
-        if (tips.isNotEmpty()) {
-            item { Heading("Help LifeCache be more certain") }
-            items(tips.take(5)) { t ->
-                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { if (t.kind == "CONFLICT") onConflicts() else if (t.kind == "STORY") onOpen(s.rec!!.stories.first { it.id == t.target }.eventId) else if (t.kind == "UNDATED") onImport() else onOpen(t.target) }) {
-                    Text(t.title, fontWeight = FontWeight.Medium)
-                    Text(t.why, style = MaterialTheme.typography.bodyMedium)
+        if (d.window != null) item {
+            Column(Modifier.clip(Corner).background(LocalPalette.current.raised)) {
+                RouteCanvas(d, Modifier.fillMaxWidth().height(250.dp), false, null, null, null, 1f, Offset.Zero, { _, _ -> }, { onMap() })
+                Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Soft("Offline sketch", Modifier.padding(start = 8.dp))
+                    TextButton(onMap) { Text("Open map and replay") }
+                }
+            }
+        }
+        if (top.size > 1) {
+            item { Heading("Worth knowing") }
+            items(top.drop(1).take(3)) { i ->
+                Text(i.text, Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = i.eventId != null) { i.eventId?.let(onStory) }, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        if (stories.isNotEmpty()) {
+            item { Heading("Planned, and what the evidence says") }
+            items(stories, key = { it.id }) { st -> StoryPanel(st, vm) { onStory(st.eventId) } }
+        }
+        item { Heading("The day in words"); Spacer(Modifier.height(6.dp)); Text(d.text, style = MaterialTheme.typography.bodyLarge) }
+        if (d.window != null) item { TimeBar(d) }
+        item {
+            TextButton({ itinerary = !itinerary }, Modifier.heightIn(min = 48.dp)) { Text(if (itinerary) "Hide stop by stop" else "Show stop by stop") }
+            AnimatedVisibility(itinerary) {
+                Column {
+                    (d.visits.map { Triple(it.span, "${it.number}. ${it.name}, ${durationText(it.dwell)} recorded", Status.OBSERVED) } +
+                        d.legs.map { Triple(it.span, "Moving, about ${distanceText(it.metres)}", Status.INFERRED) } +
+                        d.gaps.map { Triple(it, "Location not recorded", Status.UNKNOWN) }).sortedBy { it.first.start }.forEach { (sp, t, st) ->
+                        Row(Modifier.padding(vertical = 6.dp)) {
+                            Text(clockText(sp, vm.zone), Modifier.widthIn(min = 112.dp), fontFamily = FontFamily.Monospace, fontSize = 14.sp)
+                            Text(t, color = if (st == Status.UNKNOWN) tone(st) else LocalPalette.current.ink)
+                        }
+                    }
                 }
             }
         }
     }
-    d.visits.firstOrNull { it.id == open }?.let { PlaceSheet(it, s, vm, { e -> open = null; onOpen(e) }) { open = null } }
 }
 
 @Composable
-private fun Figure(v: String, k: String) = Column(horizontalAlignment = Alignment.Start) {
-    Text(v, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-    Text(k, style = MaterialTheme.typography.bodySmall)
-}
-
-@Composable
-fun StoryRow(st: Story, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 4.dp)) {
+fun StoryPanel(st: Story, vm: LifeViewModel, onClick: () -> Unit) = Panel(Modifier.fillMaxWidth(), onClick) {
+    Soft("${clockText(st.span, vm.zone)}  ${st.topic}")
+    Spacer(Modifier.height(4.dp))
     Text(st.headline, style = MaterialTheme.typography.titleMedium)
-    Text(when (st.status) { Status.INFERRED -> "Inferred"; Status.CONFLICTING -> "Sources disagree"; Status.OBSERVED -> "Recorded"; Status.UNKNOWN -> "Unknown" } +
-        (if (st.readings.isEmpty()) "" else " · ${st.readings.size} possible reading${if (st.readings.size == 1) "" else "s"}") + (st.testimony?.let { " · you said: $it" } ?: ""),
-        color = tone(st.status), style = MaterialTheme.typography.bodyMedium)
-}
-
-/** Schematic map from real coordinates, drawn on the phone. It has no streets because it downloads nothing. */
-@Composable
-private fun DayMap(d: DayReport, colour: (String) -> Color, onTap: (String) -> Unit) {
-    val everything = d.visits.map { it.geo } + d.legs.flatMap { it.path } + d.fixes.map { it.first }
-    if (everything.isEmpty()) return
-    var zoomed by rememberSaveable(d.date.toString()) { mutableStateOf(false) }
-    // The busy area is the set of stops within 1.5 km of the stop that has most neighbours.
-    val centre = d.visits.maxByOrNull { v -> d.visits.map { it.name to it.geo }.distinctBy { it.first }.count { haversine(it.second, v.geo) < 1500 } }
-    val busy = d.visits.filter { centre != null && haversine(it.geo, centre.geo) < 1500 }.map { it.geo }
-    val canZoom = busy.map { coords(it) }.distinct().size > 1 && busy.size < d.visits.size
-    val all = if (zoomed && canZoom) busy else everything
-    val measure = rememberTextMeasurer()
-    val ink = MaterialTheme.colorScheme.onSurface
-    val paper = MaterialTheme.colorScheme.surface
-    val ground = MaterialTheme.colorScheme.surfaceContainer
-    val quiet = tone(Status.UNKNOWN)
-    val density = LocalDensity.current
-    val k = cos(Math.toRadians(all.map { it.lat }.average()))
-    val minX = all.minOf { it.lon * k }; val maxX = all.maxOf { it.lon * k }
-    val minY = all.minOf { it.lat }; val maxY = all.maxOf { it.lat }
-    val pad = with(density) { 44.dp.toPx() }
-    fun place(g: Geo, w: Float, h: Float): Offset {
-        val sc = minOf((w - 2 * pad) / (maxX - minX).coerceAtLeast(1e-4), (h - 2 * pad) / (maxY - minY).coerceAtLeast(1e-4))
-        return Offset((w / 2 + (g.lon * k - (minX + maxX) / 2) * sc).toFloat(), (h / 2 - (g.lat - (minY + maxY) / 2) * sc).toFloat())
-    }
-    val room = with(density) { 74.dp.toPx() }
-    /** Markers that would overlap are pushed apart; a thin line leads back to the true position. */
-    fun markers(w: Float, h: Float): Map<String, Offset> {
-        val names = d.visits.distinctBy { it.name }.filter { v -> !zoomed || !canZoom || v.geo in busy }
-        val pos = names.associate { it.name to place(it.geo, w, h) }.toMutableMap()
-        repeat(60) {
-            for (i in names.indices) for (j in i + 1 until names.size) {
-                val a = pos.getValue(names[i].name)
-                val b = pos.getValue(names[j].name)
-                val dist = hypot(a.x - b.x, a.y - b.y)
-                if (dist < room) {
-                    val u = if (dist < 1f) Offset(1f, .3f * (j - i)) else (b - a) / dist
-                    val push = u * ((room - dist) / 2)
-                    pos[names[i].name] = a - push
-                    pos[names[j].name] = b + push
-                }
-            }
-            pos.keys.toList().forEach { n -> pos[n] = pos.getValue(n).let { Offset(it.x.coerceIn(pad / 2, w - pad / 2), it.y.coerceIn(pad / 2, h - pad)) } }
-        }
-        return pos
-    }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.large) {
-        Column {
-            if (canZoom) TextButton({ zoomed = !zoomed }, Modifier.align(Alignment.End)) { Text(if (zoomed) "Whole day" else "Zoom to busy area") }
-            Canvas(Modifier.fillMaxWidth().height(280.dp)
-                .semantics { contentDescription = (if (d.visits.isEmpty()) "Route map with no stops" else "Route map: ") + d.visits.joinToString(", then ") { "${it.number} ${it.name}" } + ". The same stops are listed below." }
-                .clipToBounds()
-                .pointerInput(d, zoomed) {
-                    detectTapGestures { t ->
-                        markers(size.width.toFloat(), size.height.toFloat()).minByOrNull { (_, o) -> hypot(o.x - t.x, o.y - t.y) }
-                            ?.takeIf { (_, o) -> hypot(o.x - t.x, o.y - t.y) < 30.dp.toPx() }
-                            ?.let { (n, _) -> onTap(d.visits.filter { it.name == n }.maxBy { it.dwell }.id) }
-                    }
-                }) {
-                fun p(g: Geo) = place(g, size.width, size.height)
-                for (g in d.gaps) {
-                    val a = d.visits.lastOrNull { it.span.start <= g.start }
-                    val b = d.visits.firstOrNull { it.span.end >= g.end }
-                    if (a != null && b != null) drawLine(quiet, p(a.geo), p(b.geo), 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 10f)))
-                }
-                d.legs.forEach { l -> l.path.zipWithNext { a, b -> drawLine(ink, p(a), p(b), 3.dp.toPx(), StrokeCap.Round) } }
-                d.fixes.forEach { (g, _) -> drawRect(ink, p(g) - Offset(4.dp.toPx(), 4.dp.toPx()), Size(8.dp.toPx(), 8.dp.toPx()), style = Stroke(2.dp.toPx())) }
-                val at = markers(size.width, size.height)
-                d.visits.groupBy { it.name }.forEach { (n, vs) ->
-                    val c = at[n] ?: return@forEach // outside the zoomed area
-                    val truth = p(vs.first().geo)
-                    val rad = 15.dp.toPx()
-                    if (hypot(c.x - truth.x, c.y - truth.y) > 4f) { drawLine(colour(n), truth, c, 1.5.dp.toPx()); drawCircle(colour(n), 4.dp.toPx(), truth) }
-                    drawCircle(paper, rad + 2.dp.toPx(), c)
-                    drawCircle(colour(n), rad, c)
-                    val num = measure.measure(vs.joinToString(",") { "${it.number}" }, TextStyle(paper, if (vs.size > 2) 10.sp else 13.sp, FontWeight.Bold))
-                    drawText(num, topLeft = c - Offset(num.size.width / 2f, num.size.height / 2f))
-                    val lab = measure.measure(n.take(18), TextStyle(ink, 12.sp, FontWeight.Medium))
-                    val lx = (c.x - lab.size.width / 2).coerceIn(4f, (size.width - lab.size.width - 4).coerceAtLeast(4f))
-                    drawRect(ground, Offset(lx - 3f, c.y + rad + 2.dp.toPx()), Size(lab.size.width + 6f, lab.size.height.toFloat()))
-                    drawText(lab, topLeft = Offset(lx, c.y + rad + 1.dp.toPx()))
-                }
-            }
-            Text("Solid: recorded path · dashed: not recorded · square: geotagged photo. Offline sketch, north up.",
-                Modifier.padding(14.dp, 0.dp, 14.dp, 10.dp), style = MaterialTheme.typography.bodySmall)
-        }
-    }
+    Spacer(Modifier.height(8.dp))
+    StatusTag(st.status, st.lifecycle + (st.testimony?.let { ". You said: $it" } ?: ""))
+    val occ = st.facets.firstOrNull { it.type == "OCCURRENCE" }
+    if (occ != null) { Spacer(Modifier.height(10.dp)); SupportBar(occ.score, tone(occ.status)); Soft(if (occ.score == null) "Whether it took place: not enough evidence" else "It took place: support ${occ.score}", Modifier.padding(top = 4.dp)) }
 }
 
 @Composable
-private fun TimeBar(d: DayReport, colour: (String) -> Color) {
-    val travel = MaterialTheme.colorScheme.outline
-    val none = tone(Status.UNKNOWN)
-    val parts = d.byPlace().map { Triple(it.key, it.value, colour(it.key)) } + listOf(Triple("Travelling", d.travel, travel))
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("How the recorded window was spent", style = MaterialTheme.typography.titleMedium)
-        Canvas(Modifier.fillMaxWidth().height(18.dp).semantics { contentDescription = (parts.map { "${it.first} ${durationText(it.second)}" } + "Not recorded ${durationText(d.unobserved)}").joinToString() }) {
+private fun TimeBar(d: DayReport) {
+    val p = LocalPalette.current
+    val colours = placeColours()
+    val names = d.visits.map { it.name }.distinct()
+    val parts = d.byPlace().map { Triple(it.key, it.value, colours[names.indexOf(it.key) % colours.size]) } + listOf(Triple("Moving", d.travel, p.soft))
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Heading("How the recorded window was spent")
+        Canvas(Modifier.fillMaxWidth().height(16.dp).clip(Corner).semantics { contentDescription = (parts.map { "${it.first} ${durationText(it.second)}" } + "Not recorded ${durationText(d.unobserved)}").joinToString() }) {
             var x = 0f
-            parts.forEach { (_, ms, c) -> val w = ms.toFloat() / d.total * size.width; drawRect(c, Offset(x, 0f), Size(w, size.height)); x += w }
-            drawRect(none, Offset(x, 1f), Size((size.width - x).coerceAtLeast(0f), size.height - 2f), style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
+            parts.forEach { (_, ms, c) -> val w = ms.toFloat() / d.total * size.width; drawRect(c, Offset(x, 0f), Size((w - 2f).coerceAtLeast(1f), size.height)); x += w }
+            drawRect(p.soft, Offset(x, 1f), Size((size.width - x).coerceAtLeast(0f), size.height - 2f), style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
         }
-        (parts + Triple("Not recorded", d.unobserved, none)).filter { it.second > 0 }.forEach { (n, ms, c) ->
-            Row {
-                Canvas(Modifier.padding(top = 5.dp, end = 8.dp).size(10.dp)) { drawRect(c) }
-                Text(n, Modifier.weight(1f))
-                Text("${durationText(ms)} · ${Math.round(ms * 100.0 / d.total)}%")
+        (parts + Triple("Not recorded", d.unobserved, p.line)).filter { it.second > 0 }.forEach { (n, ms, c) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.padding(end = 8.dp).size(10.dp)) { drawCircle(c) }
+                Text(n, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Soft("${durationText(ms)}, ${Math.round(ms * 100.0 / d.total)}%")
             }
         }
+    }
+}
+
+@Composable
+fun GapScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit, onStory: (String) -> Unit, onVault: () -> Unit) {
+    val d = s.day ?: return
+    val r = s.rec ?: return
+    val g = remember(d, r) { missing(r, d, vm.zone) }
+    LazyColumn(contentPadding = PaddingValues(Gap.edge, Gap.s, Gap.edge, 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Back("What is missing", onBack); Soft("An honest gap is a result. Each one says what would settle it.", Modifier.padding(top = 6.dp)) }
+        items(g) { x ->
+            Panel(Modifier.fillMaxWidth(), if (x.kind == "STORY") ({ onStory(x.target) }) else null) {
+                Text(x.title, style = MaterialTheme.typography.titleMedium)
+                listOf("Known" to x.known, "Missing" to x.missing, "Why" to x.why, "Would help" to x.help).filter { it.second.isNotBlank() }.forEach { (k, v) ->
+                    Row(Modifier.padding(top = 6.dp)) { Soft(k, Modifier.widthIn(min = 92.dp)); Text(v, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+        }
+        item { OutlinedButton(onVault, Modifier.heightIn(min = 48.dp)) { Text("Add evidence") } }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaceSheet(v: Visit, s: UiState, vm: LifeViewModel, onEvent: (String) -> Unit, onClose: () -> Unit) {
+fun PlaceSheet(v: Visit, vm: LifeViewModel, onEvent: (String) -> Unit, onClose: () -> Unit) {
     var naming by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = LocalPalette.current.raised) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(Gap.l, 0.dp, Gap.l, 40.dp), verticalArrangement = Arrangement.spacedBy(Gap.s)) {
             Text(v.name, style = MaterialTheme.typography.headlineSmall)
             fun range(sp: Span) = if (sp.end - sp.start <= 5 * MIN) "about ${clockText(Span(sp.end, sp.end), vm.zone)}" else "between ${clockText(Span(sp.start, sp.start), vm.zone)} and ${clockText(Span(sp.end, sp.end), vm.zone)}"
             Fact("Arrived", if (v.arrival.start == v.arrival.end) "before recording began" else range(v.arrival))
             Fact("Left", if (v.departure.start == v.departure.end) "after recording ended" else range(v.departure))
             Fact("Recorded stay", durationText(v.dwell))
             Fact("Location accuracy", "within about ${v.geo.accuracyM.toInt()} m")
-            Text("Being here does not by itself show what happened here.", style = MaterialTheme.typography.bodySmall)
+            Soft("Being here does not by itself show what happened here.")
             TextButton({ naming = true; name = "" }) { Text("Name this place") }
             Heading("During this stay")
             v.events.forEach { e ->
                 Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { onEvent(e.id) }) {
                     Text("${clockText(e.span, vm.zone)}  ${e.title}", fontWeight = FontWeight.Medium)
-                    Text(word(e) + (e.score?.let { " · support ${it.score}" } ?: ""), color = tone(e.status), style = MaterialTheme.typography.bodyMedium)
+                    StatusTag(e.status, word(e) + (e.score?.let { ", support ${it.score}" } ?: ""))
                 }
             }
         }
@@ -268,7 +237,7 @@ private fun PlaceSheet(v: Visit, s: UiState, vm: LifeViewModel, onEvent: (String
         Column {
             OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Name") })
             Row { listOf("Home", "College", "Library").forEach { n -> TextButton({ name = n }) { Text(n) } } }
-            Text("A name is your label. It is not counted as evidence.", style = MaterialTheme.typography.bodySmall)
+            Soft("A name is your label. It is not counted as evidence.")
         }
     }, confirmButton = { TextButton({ vm.label(v.geo, name.trim()); naming = false; onClose() }, enabled = name.isNotBlank()) { Text("Save") } },
         dismissButton = { TextButton({ naming = false }) { Text("Cancel") } })

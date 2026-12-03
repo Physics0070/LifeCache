@@ -135,8 +135,11 @@ private fun describe(d: DayReport, r: Reconstruction, zone: ZoneId): String {
         }
         if (d.metres >= 10) out += "You travelled about ${distanceText(d.metres)} in ${durationText(d.travel)}."
     }
-    val stories = r.stories.filter { s -> d.window?.overlaps(s.span) ?: d.events.any { it.id == s.eventId } || d.events.any { it.id == s.eventId } }
-    stories.forEach { s -> out += s.headline + "." }
+    val ids = d.events.map { it.id }.toSet()
+    // Disputed first, then the best supported; at most three, with the rest counted rather than hidden.
+    val all = r.stories.filter { it.eventId in ids }.sortedWith(compareBy({ if (it.status == Status.CONFLICTING) 0 else 1 }, { -(it.readings.firstOrNull()?.score ?: 0) }, { it.span.start }))
+    all.take(3).forEach { s -> out += s.headline + "." }
+    if (all.size > 3) out += "${all.size - 3} more planned activities are listed below."
     if (d.gaps.isNotEmpty()) out += "Location was missing " + d.gaps.joinToString(" and ") { "between ${t(it.start)} and ${t(it.end)}" } + "."
     return out.joinToString(" ")
 }

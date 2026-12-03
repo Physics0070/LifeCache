@@ -115,9 +115,19 @@ private fun parseIcs(text: String, art: String, name: String, zone: ZoneId): Lis
             fun txt(k: String) = c[k]?.second?.replace("\\,", ",")?.replace("\\n", " ")?.takeIf { it.isNotBlank() }
             val s = time("DTSTART")
             val e = time("DTEND") ?: s
-            out += signal("$art:${out.size}", art, Modality.CALENDAR, txt("SUMMARY") ?: "Untitled plan", c["DTSTART"]?.second,
-                s?.let { Span(it.start, maxOf(it.start, e!!.end)) }, zone, MIN, "calendar", name)
-                .copy(place = txt("LOCATION"), cancelled = c["STATUS"]?.second == "CANCELLED")
+            // Daily and weekly repeats become separate instances (at most 60). Other rules keep only the first.
+            val rule = c["RRULE"]?.second.orEmpty().split(";").mapNotNull { kv -> kv.split("=").takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+            val step = (when (rule["FREQ"]) { "DAILY" -> 1L; "WEEKLY" -> 7L; else -> 0L }) * (rule["INTERVAL"]?.toLongOrNull()?.coerceIn(1, 52) ?: 1L)
+            val until = rule["UNTIL"]?.take(8)?.let { runCatching { LocalDate.parse(it, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull() }
+            val count = if (step == 0L || rule["BYDAY"]?.contains(",") == true) 1 else (rule["COUNT"]?.toIntOrNull() ?: if (until != null) 60 else 12).coerceIn(1, 60)
+            for (k in 0 until count) {
+                // Whole local days, so a class stays at the same clock time across a daylight-saving change.
+                fun shift(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).plusDays(step * k).toInstant().toEpochMilli()
+                val span = s?.let { Span(shift(it.start), shift(maxOf(it.start, e!!.end))) }
+                if (span != null && until != null && Instant.ofEpochMilli(span.start).atZone(zone).toLocalDate() > until) break
+                out += signal("$art:${out.size}", art, Modality.CALENDAR, txt("SUMMARY") ?: "Untitled plan", c["DTSTART"]?.second, span, zone, MIN, "calendar", name)
+                    .copy(place = txt("LOCATION"), cancelled = c["STATUS"]?.second == "CANCELLED")
+            }
             cur = null
         } else cur?.let { m ->
             val i = l.indexOf(':')

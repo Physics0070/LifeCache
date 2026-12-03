@@ -22,9 +22,9 @@ import kotlinx.coroutines.withContext
 data class UiState(
     val ready: Boolean = false, val onboarded: Boolean = false, val sample: Boolean = true,
     val artifacts: List<ArtifactRow> = emptyList(), val rec: Reconstruction? = null, val recMs: Long = 0,
-    val question: String = "", val answer: Answer? = null, val recent: List<String> = emptyList(),
-    val evidenceOnly: Boolean = false, val removed: Set<String> = emptySet(), val changes: List<Change> = emptyList(),
-    val days: List<java.time.LocalDate> = emptyList(), val day: DayReport? = null, val dayAnswer: DayAnswer? = null,
+    val turns: List<Turn> = emptyList(), val experiment: Experiment? = null,
+    val evidenceOnly: Boolean = false, val removed: Set<String> = emptySet(),
+    val days: List<java.time.LocalDate> = emptyList(), val day: DayReport? = null,
     val recording: Boolean = false, val samples: Int = 0, val busy: String? = null, val results: List<ImportResult> = emptyList(), val dbBytes: Long = 0, val hasNetwork: Boolean = false,
 ) {
     val scoped get() = artifacts.filter { (it.origin == Origin.SAMPLE.name) == sample }
@@ -71,7 +71,9 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
         val arts = dao.artifacts()
         val t0 = System.nanoTime()
         val removed = st.removed intersect arts.map { it.id }.toSet()
-        val (rec, diff) = if (removed.isEmpty()) reconstruct(signals, assertions, labels = labels) to emptyList() else whatIf(signals, assertions, removed, labels = labels)
+        val full = reconstruct(signals, assertions, labels = labels)
+        val rec = if (removed.isEmpty()) full else reconstruct(signals, assertions, removed, labels = labels)
+        val experiment = if (removed.isEmpty()) null else compare(full, rec)
         val ms = (System.nanoTime() - t0) / 1_000_000
         val ctx = getApplication<Application>()
         val db = ctx.getDatabasePath("life.db").parentFile?.listFiles()?.filter { it.name.startsWith("life.db") }?.sumOf { it.length() } ?: 0
@@ -81,31 +83,21 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
         val date = st.day?.date?.takeIf { it in days } ?: days.lastOrNull()
         val report = date?.let { dayReport(rec, it, zone) }
         _s.update {
-            it.copy(days = days, day = report, artifacts = arts, rec = rec, recMs = ms, changes = diff, removed = removed, dbBytes = db, hasNetwork = net,
-                answer = it.answer?.let { a -> answer(a.query, rec, zone) })
+            it.copy(days = days, day = report, artifacts = arts, rec = rec, recMs = ms, experiment = experiment, removed = removed, dbBytes = db, hasNetwork = net)
         }
     }
 
-    fun ask(q: String) {
-        val rec = _s.value.rec ?: return
-        if (q.isBlank()) return
-        val da = askDays(q, rec, clock, zone)
-        val a = answer(parseQuery(q, clock), rec, zone)
-        _s.update { it.copy(question = q, answer = a, dayAnswer = da, recent = (listOf(q) + it.recent).distinct().take(4)) }
+    /** The plan discussed last lets a short follow-up such as "why?" make sense. */
+    fun ask(q: String) = viewModelScope.launch(Dispatchers.Default) {
+        val rec = _s.value.rec ?: return@launch
+        val a = respond(q, rec, clock, zone, _s.value.turns.lastOrNull()?.answer?.topicEventId)
+        _s.update { it.copy(turns = (it.turns + Turn(q, a)).takeLast(20)) }
     }
-
-    /** Lets the user correct how the question was understood. */
-    fun editQuery(change: (dev.lifecache.engine.Query) -> dev.lifecache.engine.Query) = _s.update {
-        val rec = it.rec
-        val a = it.answer
-        if (rec == null || a == null) it else it.copy(answer = answer(change(a.query), rec, zone))
-    }
-
-    fun closeAnswer() = _s.update { it.copy(answer = null, dayAnswer = null, question = "") }
+    fun clearTurns() = _s.update { it.copy(turns = emptyList()) }
     fun setEvidenceOnly(on: Boolean) = _s.update { it.copy(evidenceOnly = on) }
     fun setSample(on: Boolean) {
         prefs.edit().putBoolean("sample", on).apply()
-        _s.update { it.copy(sample = on, day = null, dayAnswer = null, answer = null, question = "", removed = emptySet(), recent = emptyList(), results = emptyList()) }
+        _s.update { it.copy(sample = on, day = null, turns = emptyList(), removed = emptySet(), results = emptyList()) }
         work(null) {}
     }
     fun loadSample() {
@@ -147,12 +139,17 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
             dao.artifacts().filter { it.origin == "SAMPLE" }.forEach { importer.delete(it.id) }
             dao.assertions("SAMPLE").forEach { dao.undo(it.contradictionId, "SAMPLE") }
             dao.labels("SAMPLE").forEach { dao.clearLabel(it.lat, it.lon, "SAMPLE") }
-            _s.update { it.copy(answer = null, dayAnswer = null, removed = emptySet(), day = null) }
+            _s.update { it.copy(turns = emptyList(), removed = emptySet(), day = null) }
         }
         loadSample()
     }
-    fun lastBatch(): List<ArtifactRow> { val a = _s.value.scoped; val t = a.maxOfOrNull { it.importedAt }; return a.filter { it.importedAt == t }.takeIf { it.size < a.size }.orEmpty() }
-    suspend fun lastDiff(): RealityDiff = withContext(Dispatchers.Default) { realityDiff(signals, assertions, lastBatch().map { it.id }.toSet(), labels = labels) }
+    /** Imports in order. Files chosen together are one import. */
+    fun batches(): List<List<ArtifactRow>> = _s.value.scoped.groupBy { it.importedAt }.toSortedMap().values.toList()
+    suspend fun diff(at: Int): Pair<RealityDiff, Experiment>? = withContext(Dispatchers.Default) {
+        val b = batches()
+        if (at !in 1..b.lastIndex) null
+        else historyDiff(signals, assertions, b.drop(at).flatten().map { it.id }.toSet(), b.drop(at + 1).flatten().map { it.id }.toSet(), labels)
+    }
     suspend fun contributions(id: String): List<Contribution> = withContext(Dispatchers.Default) {
         _s.value.rec?.let { contributions(signals, assertions, it, id) }.orEmpty()
     }
@@ -169,5 +166,5 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() { tracker.stop() }
     fun undo(id: String) = work(null) { dao.undo(id, origin) }
     fun delete(id: String) = work("Deleting") { importer.delete(id) }
-    fun deleteAll() = work("Deleting everything") { importer.deleteAll(); _s.update { it.copy(answer = null, results = emptyList(), removed = emptySet()) } }
+    fun deleteAll() = work("Deleting everything") { importer.deleteAll(); _s.update { it.copy(turns = emptyList(), results = emptyList(), removed = emptySet(), day = null) } }
 }
