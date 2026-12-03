@@ -8,7 +8,7 @@ private fun load(f: String) = File("evaluation/frozen/$f").readLines().filter { 
     Row(t, Effect.valueOf(e), h == "yes")
 }
 
-/** The keyword rules used before Prompt 3: any mention during the plan counted as occurrence. */
+/** The earlier keyword rules, kept as a baseline: any mention during the plan counted as occurrence. */
 private fun keywordBaseline(t: String): Effect = when {
     t.trimEnd().endsWith("?") -> Effect.NONE
     Regex("\\b(not|never|isn't|wasn't)\\b", RegexOption.IGNORE_CASE).containsMatchIn(t) -> Effect.OCCURRED
