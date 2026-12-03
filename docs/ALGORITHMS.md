@@ -26,15 +26,29 @@ stationary + travel + unobserved = window, which a test checks. Distance is the 
 **Arrival and departure** are intervals between the neighbouring samples.
 Example: samples at 08:30 (Home) and 09:30 (College) give arrival "between 08:30 and 09:30" and one hour unobserved.
 
-## Plan readings
-Each calendar entry gets at most: OCCURRED, CANCELLED, RESCHEDULED (per time), ELSEWHERE, PRESENT. A reading exists only if
-something supports it. Score = strength x support score of its evidence - 20 per opposing source (max 40). Strengths are
-.85, .85, .75, .70, .70: design choices, not learned. Readings can overlap, so they are not normalised to 100.
-GPS at the place supports only PRESENT. Your testimony is shown but never changes a score.
-Work: plans x (nearby claims), so no combinations are generated.
+## Reading statements (`Semantics.kt`)
+Text is split into clauses. Ordered patterns decide, first match wins: question, indirect doubt, wish, hypothetical, suggestion,
+cancellation, still on, rescheduling, not attended, intention, ongoing, scheduled, future, happened. Hedges ("might", "I heard") mark a
+statement uncertain. An odd number of negators within four words reverses it. Anything unrecognised has no effect.
+Example: "The presentation might be cancelled" is SPECULATION, effect CANCELLED, uncertain, so it can never read as cancelled.
+Cost: a fixed set of patterns per clause. Limits: English, no sarcasm, weak on mixed Hindi-English.
+
+## Which event is meant
+Candidates share a word with the clause; a word used by one title counts more than one used by many.
+score = .5 text + .4 time + .1 matching clock time + .1 matching place. time = exp(-hours apart / 24), or 1 when the stated day matches.
+A stated day that differs rules a candidate out. "Happened" cannot come before the start. A runner-up within .12 makes it ambiguous:
+nothing is attached and the item is listed as unclear. Cost: candidates per clause.
+Example: "Tomorrow's presentation is cancelled" on the 26th matches only the entry on the 27th.
+
+## Plan readings and claim-level support (`Insight.kt`)
+Readings: OCCURRED, MAYBE_OCCURRED, NOT_OCCURRED, CANCELLED, MAYBE_CANCELLED, RESCHEDULED, ELSEWHERE, PRESENT. Each needs evidence.
+Score = strength x support - 20 per opposing source (max 40). Strengths .85 to .35 are design choices. Readings can overlap.
+Five separate claims per plan: scheduled, where you were, it took place, when it started, how long it lasted. Duration is never
+filled from the planned length, and a rescheduled time is never an actual start.
 
 ## What-if, contributions, Reality Diff
-All rerun `reconstruct` on a different evidence set. Contributions cost one rerun per item behind a claim.
+All rerun `reconstruct` on a different evidence set. `compare` then lists each claim that changed with the count of supporting and
+opposing items removed or added. Reality Diff can step through every import, because old versions are rebuilt, not stored. Contributions cost one rerun per item behind a claim.
 
 ## Tuning log
 | Date | Change | Evidence |
@@ -53,6 +67,13 @@ All rerun `reconstruct` on a different evidence set. Contributions cost one reru
 | 3 Dec | Later accounts now count against a cancellation; ties go to later evidence | A failing unit test |
 | 3 Dec | Track break 30 to 15 min | Unobserved time was being counted as present |
 | 3 Dec | Stale first GPS fix produced 13,574 km on the emulator | End samples are now checked too |
+
+| 3 Dec | Five reported failures reproduced as red tests (commit "Reproduce five reported reasoning failures") | 6 failing tests |
+| 3 Dec | Semantic layer, event matching, claim-level support | Same tests pass; sets A and B 40/40 and 30/30, by the same author |
+| 3 Dec | Informal set C, first run | 11/30, 2 unsupported firm conclusions, old rules 19 |
+| 3 Dec | Missing apostrophes, retractions, "no X today", "or what" | C 25/30 (now development); unseen D 22/25, 1 unsupported, old rules 15 |
+| 3 Dec | Patterns compiled once | 10,200 records 4.4 s to 1.5 s |
+| 3 Dec | "Where you were" uses named places when the planned room has no coordinates | Seen on the emulator |
 
 ## What the first held-out run meant
 The first design's settings did not generalise. Scenarios 8-10 are now seen, so any later clustering change needs new held-out cases,

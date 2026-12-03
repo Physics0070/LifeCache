@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -72,7 +73,7 @@ private fun App(vm: LifeViewModel = viewModel()) {
         bottomBar = {
             NavigationBar(containerColor = LocalPalette.current.raised) {
                 listOf("Today" to Icons.Default.Place, "Timeline" to Icons.AutoMirrored.Filled.List, "Ask" to Icons.Default.Search, "Vault" to Icons.Default.Lock).forEachIndexed { i, (t, ic) ->
-                    NavigationBarItem(tab == i, { tab = i; sub = emptyList() }, { Icon(ic, null) }, label = { Text(t, maxLines = 1, softWrap = false) })
+                    NavigationBarItem(tab == i, { tab = i; sub = emptyList() }, { Icon(ic, null) }, label = { Text(t, maxLines = 1, softWrap = false, fontSize = (12 / maxOf(1f, androidx.compose.ui.platform.LocalConfiguration.current.fontScale / 1.4f)).sp) })
                 }
             }
         },

@@ -31,8 +31,17 @@ and an earlier version of the story can be rebuilt by leaving out later evidence
 
 ## Graph
 Claims hold the ids of supporting and contradicting signals. `xray` turns them into typed edges: SUPPORTS, CONTRADICTS,
-INFERRED_FROM, OCCURRED_AT, PRECEDES. No graph database is used. SUPERSEDES is not implemented.
+INFERRED_FROM, OCCURRED_AT, PRECEDES. The X-Ray screen shows how each item relates to the leading reading. No graph database is used. SUPERSEDES is not implemented.
 
 ## Map
 A sketch drawn from real coordinates on the phone. It has no streets and makes no network request, because the app has
 no internet permission. Markers that would overlap are moved apart and joined to their true position by a line.
+
+## Screens
+`Design.kt` holds every colour, size and duration, plus LifeCore. `Today.kt`, `LifeMap.kt`, `Stream.kt`, `XRay.kt`, `Lab.kt` (experiments and
+Ask), `Timeline.kt` (evidence sheet and conflicts), `MainActivity.kt` (navigation and Vault). LifeCore shows engine state; it is not a model.
+Animations stop when the system animation scale is zero. `respond()` is the one place questions enter, so a future language model could
+replace intent choice there without touching the engine that supplies the facts.
+
+## Recurring events
+Daily and weekly calendar repeats become separate entries with their own ids (at most 60). Rules listing several weekdays keep only the first.

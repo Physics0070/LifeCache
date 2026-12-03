@@ -166,7 +166,7 @@ fun respond(q: String, r: Reconstruction, clock: Clock, zone: ZoneId, context: S
         else Response("Choose evidence to ignore and the engine rebuilds everything without it.", emptyList(), null, emptyList(), listOf("WHATIF"), null, "Experiment")
     if (against && story != null) {
         val ids = r.contradictions.filter { c -> listOf(c.a, c.b).any { it.planId == story.eventId.removePrefix("ev:").substringBefore(":PLANNED") || it.signalId in story.readings.flatMap { x -> x.supports } } }
-        return Response(if (ids.isEmpty()) "No evidence contradicts ${story.topic}." else "${ids.size} disagreement${if (ids.size == 1) "" else "s"} about ${story.topic}.", ids.map { Line(it.reason, story.eventId, Status.CONFLICTING) }, null, emptyList(), listOf("CONFLICTS", "XRAY"), story.eventId, "Evidence against ${story.topic}")
+        return Response(if (ids.isEmpty()) "No evidence contradicts ${story.topic}." else "${ids.map { it.reason }.distinct().size} kind(s) of disagreement about ${story.topic}.", ids.groupBy { it.reason }.map { (why, l) -> Line(why + if (l.size > 1) " (${l.size} pairs)" else "", story.eventId, Status.CONFLICTING) }, null, emptyList(), listOf("CONFLICTS", "XRAY"), story.eventId, "Evidence against ${story.topic}")
     }
     askDays(q, r, clock, zone, cfg)?.let { a ->
         if (s.contains("why") && story != null) return storyResponse(story)

@@ -6,20 +6,26 @@ LifeCache is a native Android app that turns photos, screenshots, calendar entri
 notes and app activity into a timeline in which **every line opens its evidence**. It draws your day as places, travel and missing time. It separates what was
 recorded, what is inferred, where sources disagree, and what nobody recorded. Everything runs on the device.
 
-| Timeline | Evidence | What if this were wrong? | Conflicts |
+| Today | Memory X-Ray | What if this were wrong? | Ask |
 |---|---|---|---|
-| ![](docs/img/timeline.png) | ![](docs/img/evidence.png) | ![](docs/img/whatif.png) | ![](docs/img/conflicts.png) |
+| ![](docs/img/today.png) | ![](docs/img/xray.png) | ![](docs/img/whatif.png) | ![](docs/img/ask.png) |
 
-The screenshots use invented sample data on an Android emulator.
+Screenshots: Android emulator, airplane mode, invented sample data.
+
+LifeCache is an uncertainty-aware personal experience reconstruction engine. It doesn't just tell you what happened. It shows
+what supports that conclusion, what contradicts it, and what changes when the evidence changes.
 
 ## What makes it different
 - **What if this were wrong?** Switch off a source and the same engine rebuilds the day. In the sample,
-  support for the auditorium falls from 57 to 38 without one photo, and the claim disappears without the
-  voice note as well. Nothing is scripted.
+  ignoring chats, voice notes and photos turns "Sources disagree about Capstone Presentation" into
+  "nothing shows whether it happened". Every changed claim says why. Nothing is scripted.
 - **Plans are not proof.** A calendar entry never shows attendance by itself.
 - **Copies are not corroboration.** A forwarded photo does not count as a second witness.
 - **Clock repair.** A wrong camera clock is corrected only when geotagged photos agree on one unambiguous
   offset against GPS. The original time is kept.
+- **Questions, plans and rumours prove nothing.** "Did it happen?", "it might be cancelled" and "rescheduled to 12:00" are read for what they are.
+- **Each claim has its own support.** Being there, it happening, when it started and how long it lasted are separate.
+- **The right event.** A message about tomorrow's class never touches today's; an unclear reference is attached to nothing.
 - **Unknown stays unknown.**
 
 - **A day that adds up.** Time at places, travelling and not recorded always equals the recorded window.
@@ -34,6 +40,9 @@ The screenshots use invented sample data on an Android emulator.
 | Event clustering | `Cluster.kt` | `distantPlacesNeverMerge` | Ask, episodes |
 | Evidence confidence | `score` in `Reconstruct.kt` | `removingSupportNeverRaisesTheScore` | Evidence sheet |
 | Missing-event inference | `gaps`, `transitions` | `inferredIntervalsAreBoundedByEvidence` | Timeline |
+| Statement reading, event matching | `Semantics.kt` | `SemanticsTest`, `VerifiedFailuresTest` | Evidence sheet |
+| Claim-level support | `Insight.kt` | `claimsHaveSeparateSupport` | Memory X-Ray |
+| Experiments | `Explain.kt` | `experimentSeparatesPresenceFromOccurrence` | What if |
 | Contradictions | `Claims.kt` | `planVersusActualIsDetectedAndReversible` | Conflicts |
 | Timeline reconstruction | `reconstruct`, `Query.kt` | `queryResolvesLastThursdayAndCitesEverySentence` | Timeline |
 
@@ -56,11 +65,12 @@ Needs JDK 17 and Android SDK 35. Set `sdk.dir` in `local.properties`, then:
 gradlew :engine:test :app:assembleRelease
 gradlew :evaluation:run --args=report
 gradlew :evaluation:run --args=upgrade
+gradlew :evaluation:run --args=semantics
 ```
 The release build is signed with the local debug key so it can be installed for judging. It is not a Play Store key.
 
 ## Evaluation and limits
-See [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EVALUATION.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
+See [EVALUATION_SEMANTICS.md](docs/EVALUATION_SEMANTICS.md), [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EVALUATION.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md), [ROADMAP.md](docs/ROADMAP.md) and [ALGORITHMS.md](docs/ALGORITHMS.md), including the first design that
 **lost** to the time-only baseline and the redesign that followed.
 - Data is synthetic and authored with the project; it does not show real-world accuracy.
 - Tested on one API 35 emulator. Not tested on a physical phone or with TalkBack.
@@ -68,7 +78,8 @@ See [EVALUATION_UPGRADE.md](docs/EVALUATION_UPGRADE.md), [EVALUATION.md](docs/EV
 - Sample app activity is an imported file, not live usage history.
 - The map is an offline sketch without streets. Location is recorded only while the app is open.
 - With samples 10 minutes apart, dwell error averaged about 20 minutes.
-- Text rules are keyword based and English only. Support scores are not probabilities.
+- Statements are read by English patterns, not by a language model. Mixed Hindi-English is mostly left unread.
+- Scrolling on the emulator had 17% janky frames (median 31 ms). Support scores are not probabilities.
 - A content hash shows a file is unchanged since import, not that it is truthful.
 
 ## Disclosure

@@ -18,3 +18,8 @@
 - **Forged evidence:** not detected. A hash only proves the file did not change after import.
 - **Unlocked or rooted phone:** data is not separately encrypted beyond Android's own storage protection.
 - **Other people's data:** chats and photos can contain it. Only import what you are allowed to keep.
+
+## Audit, 3 Dec
+- Release APK permissions: calendar, fine and coarse location, media location. No INTERNET, no background location.
+- No logging calls in app code. No export feature. Backup disabled. Sample and personal data are queried separately.
+- **Data is not encrypted by the app.** Android's own storage protection applies.
