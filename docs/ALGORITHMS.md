@@ -74,6 +74,8 @@ opposing items removed or added. Reality Diff can step through every import, bec
 | 3 Dec | Missing apostrophes, retractions, "no X today", "or what" | C 25/30 (now development); unseen D 22/25, 1 unsupported, old rules 15 |
 | 3 Dec | Patterns compiled once | 10,200 records 4.4 s to 1.5 s |
 | 3 Dec | "Where you were" uses named places when the planned room has no coordinates | Seen on the emulator |
+| 3 Dec | Separate layers for LifeCore and map, and ahead-of-time compile | No measurable change in janky frames; Android Settings is the same on this emulator, so the change was reverted |
+| 3 Dec | Conflict pairs about one question are shown as one group | Display only: every pair is kept, and new evidence reopens a decided group |
 
 ## What the first held-out run meant
 The first design's settings did not generalise. Scenarios 8-10 are now seen, so any later clustering change needs new held-out cases,

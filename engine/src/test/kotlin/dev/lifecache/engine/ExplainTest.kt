@@ -94,6 +94,43 @@ class ExplainTest {
         respond("What happened during my presentation last Thursday?", r, clock, z).lines.filter { "“" in it.text }.forEach { l -> assertTrue(l.eventId!!.startsWith("ev:"), l.toString()) }
     }
 
+    private fun disputed() = all + s("c", Modality.CHAT, 9, "Project presentation is cancelled", "Ravi") + s("n", Modality.CHAT, 12, "The project presentation was great", "Dev") + s("k", Modality.VOICE, 10, "The project presentation is going on", mi = 30)
+
+    @Test fun repeatedDisagreementsBecomeOneGroup() {
+        val r = reconstruct(disputed())
+        val took = groupConflicts(r.contradictions).filter { "another says it took place" in it.reason }
+        assertEquals(1, took.size)
+        assertEquals(3, took.single().pairs.size)
+        assertEquals(1, minOf(took.single().left.size, took.single().right.size))
+        assertEquals(r.contradictions.map { it.id }.toSet(), groupConflicts(r.contradictions).flatMap { g -> g.pairs.map { it.id } }.toSet()) // none lost
+    }
+
+    @Test fun groupChoiceFavoursOneSideInEveryPair() {
+        val r = reconstruct(disputed())
+        groupConflicts(r.contradictions).forEach { g ->
+            listOf(true to "LEFT", false to "RIGHT").forEach { (left, name) ->
+                val r2 = reconstruct(disputed(), g.pairs.map { UserAssertion(it.id, g.choice(it, left)) })
+                assertEquals(name, groupConflicts(r2.contradictions).first { it.id == g.id }.decision)
+            }
+        }
+    }
+
+    @Test fun laterEvidenceReopensAGroup() {
+        val g = groupConflicts(reconstruct(disputed()).contradictions).first { it.pairs.size == 3 }
+        val told = g.pairs.map { UserAssertion(it.id, g.choice(it, true)) }
+        val more = disputed() + s("z", Modality.CHAT, 13, "The project presentation went well", "Neha")
+        val again = groupConflicts(reconstruct(more, told).contradictions).first { it.id == g.id }
+        assertTrue(again.touched)
+        assertNull(again.decision)
+    }
+
+    @Test fun differentDaysAreNeverGrouped() {
+        fun on(id: String, d: Int) = plan.copy(id = id, artifactId = id, span = Span(plan.span!!.start + d * 24 * HOUR, plan.span!!.end + d * 24 * HOUR))
+        val l = listOf(on("p", 0), on("q", 1), s("c", Modality.CHAT, 8, "Today's project presentation is cancelled", "Ravi"), s("n", Modality.CHAT, 12, "Today's project presentation was great", "Dev")).toMutableList()
+        l += l[2].copy(id = "c2", artifactId = "c2", span = l[2].span!!.shift(24 * HOUR)); l += l[3].copy(id = "n2", artifactId = "n2", span = l[3].span!!.shift(24 * HOUR))
+        assertEquals(2, groupConflicts(reconstruct(l).contradictions).size)
+    }
+
     @Test fun followUpUsesContext() {
         assertEquals("ev:p:PLANNED:0", ask("Why?", "ev:p:PLANNED:0").topicEventId)
         assertTrue(ask("What contradicts it?", "ev:p:PLANNED:0").direct.startsWith("No evidence contradicts"))

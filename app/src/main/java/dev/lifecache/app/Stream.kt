@@ -59,7 +59,7 @@ fun StreamScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onLab: 
             }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
                 FilledTonalButton(onLab, Modifier.heightIn(min = 48.dp)) { Text("What if?") }
-                r?.contradictions?.size?.takeIf { it > 0 }?.let { OutlinedButton(onConflicts, Modifier.heightIn(min = 48.dp)) { Text("$it conflicts") } }
+                remember(r) { groupConflicts(r?.contradictions.orEmpty()).size }.takeIf { it > 0 }?.let { OutlinedButton(onConflicts, Modifier.heightIn(min = 48.dp)) { Text("$it conflict${if (it == 1) "" else "s"}") } }
                 if (vm.batches().size > 1) OutlinedButton(onDiff, Modifier.heightIn(min = 48.dp)) { Text("Reality Diff") }
             }
             if (d != null && hours.isEmpty()) Soft("Nothing matches these filters.", Modifier.padding(vertical = Gap.l))

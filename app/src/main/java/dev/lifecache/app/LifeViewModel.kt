@@ -164,6 +164,8 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
         else work("Saving location recording") { importer.newBatch(); val r = importer.importRecording(csv); _s.update { it.copy(results = listOf(r)) } }
     }
     override fun onCleared() { tracker.stop() }
+    fun resolveAll(choices: Map<String, Choice>, note: String = "") = work(null) { choices.forEach { (id, c) -> dao.putAssertion(AssertionRow(id, origin, c.name, note)) } }
+    fun undoAll(ids: List<String>) = work(null) { ids.forEach { dao.undo(it, origin) } }
     fun undo(id: String) = work(null) { dao.undo(id, origin) }
     fun delete(id: String) = work("Deleting") { importer.delete(id) }
     fun deleteAll() = work("Deleting everything") { importer.deleteAll(); _s.update { it.copy(turns = emptyList(), results = emptyList(), removed = emptySet(), day = null) } }

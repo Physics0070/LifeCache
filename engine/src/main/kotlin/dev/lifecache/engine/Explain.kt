@@ -44,8 +44,8 @@ fun compare(a: Reconstruction, b: Reconstruction): Experiment {
         if (g?.score?.score != e.score?.score || g?.status != e.status) out += ClaimChange("Location", e.title, e.score?.score, g?.score?.score, e.status, g?.status ?: Status.UNKNOWN,
             if (g == null) "No remaining evidence places you there" else "${e.supports.count { it !in alive }} of ${e.supports.size} supporting items were removed")
     }
-    val ca = a.contradictions.map { it.id }.toSet()
-    val cb = b.contradictions.map { it.id }.toSet()
+    val ca = groupConflicts(a.contradictions).map { it.id }.toSet()
+    val cb = groupConflicts(b.contradictions).map { it.id }.toSet()
     return Experiment(out.sortedByDescending { abs((it.before ?: 0) - (it.after ?: 0)) }, heads, (cb - ca).size, (ca - cb).size)
 }
 
@@ -166,7 +166,8 @@ fun respond(q: String, r: Reconstruction, clock: Clock, zone: ZoneId, context: S
         else Response("Choose evidence to ignore and the engine rebuilds everything without it.", emptyList(), null, emptyList(), listOf("WHATIF"), null, "Experiment")
     if (against && story != null) {
         val ids = r.contradictions.filter { c -> listOf(c.a, c.b).any { it.planId == story.eventId.removePrefix("ev:").substringBefore(":PLANNED") || it.signalId in story.readings.flatMap { x -> x.supports } } }
-        return Response(if (ids.isEmpty()) "No evidence contradicts ${story.topic}." else "${ids.map { it.reason }.distinct().size} kind(s) of disagreement about ${story.topic}.", ids.groupBy { it.reason }.map { (why, l) -> Line(why + if (l.size > 1) " (${l.size} pairs)" else "", story.eventId, Status.CONFLICTING) }, null, emptyList(), listOf("CONFLICTS", "XRAY"), story.eventId, "Evidence against ${story.topic}")
+        val groups = groupConflicts(ids)
+        return Response(if (groups.isEmpty()) "No evidence contradicts ${story.topic}." else "${groups.size} disagreement${if (groups.size == 1) "" else "s"} about ${story.topic}.", groups.map { g -> Line(g.reason, story.eventId, Status.CONFLICTING) }, null, emptyList(), listOf("CONFLICTS", "XRAY"), story.eventId, "Evidence against ${story.topic}")
     }
     askDays(q, r, clock, zone, cfg)?.let { a ->
         if (s.contains("why") && story != null) return storyResponse(story)
@@ -187,4 +188,29 @@ fun respond(q: String, r: Reconstruction, clock: Clock, zone: ZoneId, context: S
     }
     return Response(direct, a.events.zip(a.sentences).take(14).map { (e, x) -> Line(x.text, e.id, e.status) }, if (gaps > 0) "$gaps stretch${if (gaps == 1) " has" else "es have"} no evidence." else null, emptyList(),
         listOf("TIMELINE") + (if (parsed.intent == Intent.CONFLICTS) listOf("CONFLICTS") else emptyList()), a.events.firstOrNull()?.id, a.interpretation)
+}
+
+/** Pairs that ask one question: the same kind of disagreement about the same event. Every pair stays inside. */
+data class ConflictGroup(val id: String, val type: ConflictType, val reason: String, val left: List<Claim>, val right: List<Claim>, val pairs: List<Contradiction>) {
+    /** The pair's own choice that favours one side of the group. */
+    fun choice(c: Contradiction, favourLeft: Boolean) = if (left.any { it.id == c.a.id } == favourLeft) Choice.PREFER_A else Choice.PREFER_B
+
+    /** "LEFT", "RIGHT", another shared choice, or null when undecided or mixed. */
+    val decision: String? get() {
+        val d = pairs.map { c -> when (c.assertion?.choice) { null -> null; Choice.PREFER_A, Choice.PREFER_B -> if (c.assertion.choice == choice(c, true)) "LEFT" else "RIGHT"; else -> c.assertion.choice.name } }.distinct()
+        return d.singleOrNull()
+    }
+    val touched get() = pairs.any { it.assertion != null }
+}
+
+fun groupConflicts(all: List<Contradiction>): List<ConflictGroup> = all.groupBy { c ->
+    // Distances differ between pairs of one spatial dispute, so numbers are ignored there.
+    val why = if (c.type == ConflictType.SPATIAL) listOf(c.a.value, c.b.value).sorted().joinToString() else c.reason
+    "${c.type}|${c.a.planId ?: c.b.planId}|$why"
+}.map { (key, pairs) ->
+    val f = pairs.first()
+    fun side(x: Claim) = if (f.a.predicate != f.b.predicate) x.predicate.name else x.value
+    val first = minOf(side(f.a), side(f.b))
+    val claims = pairs.flatMap { listOf(it.a, it.b) }.distinctBy { it.id }.sortedBy { it.id }
+    ConflictGroup(key, f.type, f.reason, claims.filter { side(it) == first }, claims.filter { side(it) != first }, pairs)
 }

@@ -159,7 +159,7 @@ fun recovery(rec: Reconstruction): List<Suggestion> {
     rec.stories.filter { it.status != Status.INFERRED && it.testimony == null }.forEach { s ->
         out += Suggestion("Did ${s.topic} happen?", s.headline + ". " + (s.readings.firstOrNull()?.wouldHelp ?: "A photo, note or message from that time would help."), "STORY", s.id)
     }
-    rec.contradictions.filter { it.assertion == null }.forEach { out += Suggestion("Resolve a disagreement", it.reason, "CONFLICT", it.id) }
+    groupConflicts(rec.contradictions).filter { !it.touched }.forEach { out += Suggestion("Resolve a disagreement", it.reason, "CONFLICT", it.id) }
     rec.events.filter { it.status == Status.UNKNOWN && it.span.end - it.span.start >= HOUR }.forEach {
         out += Suggestion("Fill a gap of ${durationText(it.span.end - it.span.start)}", "No evidence covers this time. A photo, message or location file would help.", "GAP", it.id)
     }

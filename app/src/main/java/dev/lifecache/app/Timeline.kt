@@ -140,56 +140,55 @@ fun Thumb(artifactId: String, vm: LifeViewModel, height: androidx.compose.ui.uni
 @Composable
 fun ConflictScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
     val rec = s.rec ?: return
+    val groups = remember(rec) { groupConflicts(rec.contradictions) }
     var noteFor by rememberSaveable { mutableStateOf<String?>(null) }
     var note by rememberSaveable { mutableStateOf("") }
-    LazyColumn(contentPadding = PaddingValues(24.dp, 8.dp, 24.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(contentPadding = PaddingValues(Gap.edge, Gap.s, Gap.edge, 32.dp), verticalArrangement = Arrangement.spacedBy(Gap.m)) {
         item {
             Back("Where sources disagree", onBack)
-            Text("Your choice is saved as your statement, not as proof. Nothing is deleted and every choice can be undone.")
+            Soft("Your choice is saved as your statement, not as proof. Nothing is deleted and every choice can be undone.")
         }
-        items(rec.contradictions, key = { it.id }) { c ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(c.type.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, color = tone(Status.CONFLICTING), fontWeight = FontWeight.Bold)
-                    Text(c.reason, style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf("A" to c.a, "B" to c.b).forEach { (l, cl) ->
-                            val sig = rec.signals.firstOrNull { it.id == cl.signalId }
-                            Column(Modifier.weight(1f)) {
-                                Text("$l · ${sig?.modality?.name?.lowercase()}", fontWeight = FontWeight.Bold)
-                                if (sig?.modality == Modality.PHOTO) Thumb(sig.artifactId, vm)
-                                Text(cl.value.ifBlank { cl.topic }.trim().take(80))
-                                Text(clockText(cl.span, vm.zone), fontFamily = FontFamily.Monospace, fontSize = 13.sp)
-                                sig?.let { Text("Reliability ${EngineConfig().reliability[it.modality]}", style = MaterialTheme.typography.bodySmall) }
-                            }
-                        }
-                    }
-                    val done = c.assertion
-                    if (done != null) {
-                        Text("You decided: " + when (done.choice) {
-                            Choice.PREFER_A -> "A is right"; Choice.PREFER_B -> "B is right"
-                            Choice.UNCERTAIN -> "both uncertain"; Choice.CORRECTION -> "correction: ${done.note}"
-                        }, fontWeight = FontWeight.Medium)
-                        TextButton({ vm.undo(c.id) }) { Text("Undo") }
-                    } else {
-                        Text("Unresolved", style = MaterialTheme.typography.bodySmall)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton({ vm.resolve(c.id, Choice.PREFER_A) }, Modifier.heightIn(min = 48.dp)) { Text("A is right") }
-                            OutlinedButton({ vm.resolve(c.id, Choice.PREFER_B) }, Modifier.heightIn(min = 48.dp)) { Text("B is right") }
-                        }
-                        FlowRow {
-                            TextButton({ vm.resolve(c.id, Choice.UNCERTAIN) }) { Text("Both uncertain") }
-                            TextButton({ noteFor = c.id; note = "" }) { Text("Add correction") }
-                        }
+        items(groups, key = { it.id }) { g ->
+            Panel(Modifier.fillMaxWidth()) {
+                StatusTag(Status.CONFLICTING, g.type.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+                Text(g.reason, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(Gap.m)) {
+                    SideColumn("A", g.left, rec, s, vm, Modifier.weight(1f))
+                    SideColumn("B", g.right, rec, s, vm, Modifier.weight(1f))
+                }
+                if (g.touched) {
+                    Text("You decided: " + when (g.decision) {
+                        "LEFT" -> "A is right"; "RIGHT" -> "B is right"; "UNCERTAIN" -> "both uncertain"
+                        "CORRECTION" -> "correction: ${g.pairs.first().assertion?.note}"; else -> "only part of this, so new evidence still needs a choice"
+                    }, Modifier.padding(top = Gap.s), fontWeight = FontWeight.Medium)
+                    TextButton({ vm.undoAll(g.pairs.map { it.id }) }) { Text("Undo") }
+                } else {
+                    FlowRow(Modifier.padding(top = Gap.s), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+                        OutlinedButton({ vm.resolveAll(g.pairs.associate { it.id to g.choice(it, true) }) }, Modifier.heightIn(min = 48.dp)) { Text("A is right") }
+                        OutlinedButton({ vm.resolveAll(g.pairs.associate { it.id to g.choice(it, false) }) }, Modifier.heightIn(min = 48.dp)) { Text("B is right") }
+                        TextButton({ vm.resolveAll(g.pairs.associate { it.id to Choice.UNCERTAIN }) }) { Text("Both uncertain") }
+                        TextButton({ noteFor = g.id; note = "" }) { Text("Add correction") }
                     }
                 }
             }
         }
     }
-    noteFor?.let { id ->
+    groups.firstOrNull { it.id == noteFor }?.let { g ->
         AlertDialog({ noteFor = null }, title = { Text("Your correction") }, text = { OutlinedTextField(note, { note = it.take(200) }) },
-            confirmButton = { TextButton({ vm.resolve(id, Choice.CORRECTION, note.trim()); noteFor = null }, enabled = note.isNotBlank()) { Text("Save") } },
+            confirmButton = { TextButton({ vm.resolveAll(g.pairs.associate { it.id to Choice.CORRECTION }, note.trim()); noteFor = null }, enabled = note.isNotBlank()) { Text("Save") } },
             dismissButton = { TextButton({ noteFor = null }) { Text("Cancel") } })
     }
 }
 
+/** One side of a disagreement: a headline value, then every item behind it. */
+@Composable
+private fun SideColumn(letter: String, claims: List<Claim>, rec: Reconstruction, s: UiState, vm: LifeViewModel, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text("$letter, ${claims.size} item${if (claims.size == 1) "" else "s"}", fontWeight = FontWeight.Bold)
+    claims.take(4).forEach { cl ->
+        val sig = rec.signals.firstOrNull { it.id == cl.signalId } ?: return@forEach
+        if (sig.modality == Modality.PHOTO) Thumb(sig.artifactId, vm, 80.dp)
+        Text(cl.value.ifBlank { cl.topic }.trim().replace('\n', ' ').take(70), style = MaterialTheme.typography.bodyMedium)
+        Soft("${sig.modality.name.lowercase()}, ${clockText(cl.span, vm.zone)}")
+    }
+    if (claims.size > 4) Soft("and ${claims.size - 4} more")
+}

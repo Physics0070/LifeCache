@@ -196,9 +196,9 @@ fun DiffScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
         }
         items(x.second.claims) { ChangeRow(it) }
         if (x.first.newConflicts.isNotEmpty()) item { Heading("New disagreements") }
-        items(x.first.newConflicts) { StatusTag(Status.CONFLICTING, it.reason) }
+        items(groupConflicts(x.first.newConflicts)) { StatusTag(Status.CONFLICTING, it.reason) }
         if (x.first.goneConflicts.isNotEmpty()) item { Heading("No longer in disagreement") }
-        items(x.first.goneConflicts) { Text(it.reason) }
+        items(groupConflicts(x.first.goneConflicts)) { Text(it.reason) }
         s.rec?.stories?.filter { it.status != Status.INFERRED }?.takeIf { it.isNotEmpty() }?.let { l ->
             item { Heading("Still unresolved") }
             items(l) { Text(it.headline) }

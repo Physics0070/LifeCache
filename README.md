@@ -79,7 +79,7 @@ See [EVALUATION_SEMANTICS.md](docs/EVALUATION_SEMANTICS.md), [EVALUATION_UPGRADE
 - The map is an offline sketch without streets. Location is recorded only while the app is open.
 - With samples 10 minutes apart, dwell error averaged about 20 minutes.
 - Statements are read by English patterns, not by a language model. Mixed Hindi-English is mostly left unread.
-- Scrolling on the emulator had 17% janky frames (median 31 ms). Support scores are not probabilities.
+- Scrolling on the emulator had 14-28% janky frames. Android Settings measured 23% on the same emulator, so this does not show phone smoothness. Support scores are not probabilities.
 - A content hash shows a file is unchanged since import, not that it is truthful.
 
 ## Disclosure
