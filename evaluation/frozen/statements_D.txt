@@ -1,0 +1,26 @@
+# Final informal set, committed before the fixes for set C were run. text | effect | hedged
+no workshop today guys | CANCELLED | no
+workshop isnt happening | CANCELLED | no
+workshop cancelled or not | NONE | no
+workshop was mad fun | OCCURRED | no
+didnt go to the workshop | NOT_OCCURRED | no
+workshop is happening in lab 2 | OCCURRED | no
+kidding the workshop is cancelled haha | NONE | no
+just got out of the workshop | OCCURRED | no
+workshop wasnt great | OCCURRED | no
+workshop got pushed to friday | RESCHEDULED | no
+workshop just ended | OCCURRED | no
+mam said workshop is cancelled | CANCELLED | no
+cant attend the workshop | NONE | no
+workshop mein bahut maza aaya | OCCURRED | no
+stuck in the workshop | OCCURRED | no
+workshop time changed to 3 pm | RESCHEDULED | no
+is there a workshop today | NONE | no
+workshop link please | NONE | no
+they wont hold the workshop | CANCELLED | no
+workshop might get postponed | RESCHEDULED | yes
+left the workshop halfway | OCCURRED | no
+workshop poster looks nice | NONE | no
+workshop ho gaya | OCCURRED | no
+ig the workshop is off | CANCELLED | yes
+workshop not yet started | NONE | no
