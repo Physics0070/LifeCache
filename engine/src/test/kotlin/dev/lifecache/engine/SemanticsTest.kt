@@ -76,6 +76,18 @@ class SemanticsTest {
         assertTrue(table.size >= 40)
     }
 
+    @Test fun questionsWithoutTheOrAQuestionMark() {
+        listOf("Is physics class cancelled", "was physics class good", "has physics class started", "is today physics class cancelled").forEach {
+            assertEquals(Effect.NONE, interpret(it, setOf("physics", "class")).effect, it)
+        }
+        assertEquals(Effect.OCCURRED, interpret("Was great, physics class finished", setOf("physics", "class")).effect)
+    }
+
+    @Test fun aCopyOfACopyIsStillACopy() {
+        val l = listOf(say("a", 26, 9, "Project demo went well", m = 0), say("b", 26, 9, "Project demo went well", "Asha", m = 2), say("c", 26, 9, "Project demo went well", "Neha", m = 3))
+        assertEquals(setOf("b", "c"), duplicates(l).keys)
+    }
+
     @Test fun types() {
         fun t(s: String) = interpret(s).type
         assertEquals(StatementType.QUESTION, t("Did you attend?"))

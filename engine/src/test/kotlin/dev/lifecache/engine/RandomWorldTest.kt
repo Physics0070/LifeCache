@@ -13,7 +13,8 @@ import kotlin.test.*
 class RandomWorldTest {
     private val z = ZoneId.of("Asia/Kolkata")
     private val d = LocalDate.of(2026, 11, 26)
-    private val seeds = 1L..300L
+    /** SEED_BASE runs the same rules on days never seen before. */
+    private val seeds = (System.getenv("SEED_BASE")?.toLongOrNull() ?: 1L).let { it until it + 300 }
     private fun at(h: Int, m: Int) = LocalDateTime.of(2026, 11, 26, h, m).atZone(z).toInstant().toEpochMilli()
     private val spots = listOf("Home" to Geo(18.500, 73.800, 10.0), "College" to Geo(18.520, 73.850, 10.0), "Cafe" to Geo(18.524, 73.856, 10.0), "Library" to Geo(18.512, 73.862, 10.0))
     private val topics = listOf("Physics Class", "Design Meeting", "Project Demo", "Robotics Club")

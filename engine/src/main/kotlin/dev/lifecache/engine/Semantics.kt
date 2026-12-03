@@ -40,6 +40,8 @@ private val FINISHED = rx("\\b(finished|ended|over|done|completed|concluded|wrap
 private val HAPPENED = rx("\\bwent (well|great|badly|fine|ok(ay)?|smoothly|good|on for|off well)\\b|\\b(happened|took place|taken place|occurred|attended|presented|was held|were held|enjoyed|loved|nailed|sat through)\\b|\\bgave (the|my|our|a)\\b|\\bwe (just )?had (the|our|a)\\b|\\bcongrat(s|ulations)\\b|\\bthanks for (coming|attending)\\b|\\b(great|good|nice) job\\b|\\bwell done\\b|\\b(came|got|just) (out of|done with)\\b|\\b(got over|stopped midway|reached late|stuck in|halfway)\\b")
 private val ONGOING = rx("\\b(is|are) (now )?(going on|starting|underway|under way|in progress|happening now|live now)\\b|\\bis happening\\b|\\bhappening (right )?now\\b|\\b(we|i) (are|am) in the\\b.*\\bnow\\b|\\bhas (just )?(begun|started)\\b")
 private val NEG_WORD = setOf("not", "never", "no", "nobody", "neither", "nor", "without", "none")
+private val AUXILIARY = rx("^(and |so |but |hey )?(did|does|is|are|was|were|has|have|had|will|would|can|could)\\b")
+private val QUALITY_WORD = rx("great|good|bad|long|short|boring|hard|easy|fun|awesome|amazing|nice|really|very|so|not|a|an")
 private val COULD_NOT = rx("could not (attend|make it|come)")
 private val ALMOST = rx("\\b(almost|nearly)\\b")
 private val WHY = rx("^why (was|were|is|did)\\b")
@@ -73,6 +75,9 @@ fun interpret(clause: String, topic: Set<String> = emptySet()): Statement {
     fun st(t: StatementType, e: Effect, h: Boolean = false, on: Boolean = false) = Statement(clause.trim(), t, e, h, on)
     val presupposes = WHY.containsMatchIn(s) // "why was it cancelled" takes the cancellation for granted
     if (!presupposes && (clause.trimEnd().endsWith("?") || QUESTION.containsMatchIn(s))) return st(StatementType.QUESTION, Effect.NONE)
+    // "Is physics class cancelled": an auxiliary, then the event's own name, with no question mark.
+    if (!presupposes && topic.isNotEmpty() && AUXILIARY.find(s)?.let { m -> s.substring(m.range.last + 1).lowercase().split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.take(3) }
+            ?.let { next -> next.any(topic::contains) && !QUALITY_WORD.matches(next.first()) } == true) return st(StatementType.QUESTION, Effect.NONE)
     if (INDIRECT.containsMatchIn(s)) return st(StatementType.SPECULATION, Effect.NONE)
     if (RETRACTED.containsMatchIn(s)) return st(StatementType.UNKNOWN, Effect.NONE)
     if (WISH.containsMatchIn(s)) return st(StatementType.INTENTION, Effect.NONE)

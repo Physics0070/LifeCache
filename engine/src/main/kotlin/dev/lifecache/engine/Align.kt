@@ -58,15 +58,17 @@ private fun offsetFor(list: List<Signal>, track: List<TrackPoint>, cfg: EngineCo
     return if (abs(mid) < 10) null else mid * MIN to (ok.last() - ok.first() + 1) * MIN / 2
 }
 
-/** signalId to representative id. Same text and modality within two minutes are treated as copies. */
+/** signalId to representative id. Same text and kind, each within two minutes of the one before, are treated as copies. */
 fun duplicates(signals: List<Signal>): Map<String, String> {
     val out = HashMap<String, String>()
     signals.filter { it.span != null && it.text.isNotBlank() && it.track.isEmpty() }
         .groupBy { it.modality to tokens(it.text).joinToString(" ") }.values.forEach { g ->
             val sorted = g.sortedWith(compareBy({ it.span!!.start }, { it.id }))
             var rep = sorted.first()
+            var last = rep.span!!.start
             sorted.drop(1).forEach {
-                if (it.span!!.start - rep.span!!.start <= 2 * MIN) out[it.id] = rep.id else rep = it
+                if (it.span!!.start - last <= 2 * MIN) out[it.id] = rep.id else rep = it
+                last = it.span.start
             }
         }
     return out

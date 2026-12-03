@@ -70,7 +70,7 @@ private val college = spots[1].second
 private val home = spots[0].second
 
 /** name, evidence, acceptable verdicts. Verdict is the top reading, or NONE, with ! when sources must conflict. */
-private fun planCases(): List<Triple<String, List<Signal>, Set<String>>> = listOf(
+fun planCases(): List<Triple<String, List<Signal>, Set<String>>> = listOf(
     Triple("Complete, consistent evidence", listOf(plan(), s("f", Modality.PHOTO, 10, 20, "Project Presentation slide"), s("m", Modality.CHAT, 11, 15, "Your presentation went well", "Asha")), setOf("OCCURRED")),
     Triple("Photograph missing", listOf(plan(), s("m", Modality.CHAT, 11, 15, "Your presentation went well", "Asha")), setOf("OCCURRED")),
     Triple("Only location at the place", listOf(plan(place = "College"), track(college)), setOf("PRESENT")),

@@ -40,8 +40,10 @@ private fun table(name: String, rows: List<Row>) = buildString {
 
 fun statements(set: String) = table("Frozen set $set", load("statements_$set.txt"))
 
+class Instances(val right: Int, val wrong: Int, val spread: Int, val abstained: Int, val total: Int)
+
 /** Recurring classes and one message each, from a seed. Truth is the class the message was generated for. */
-private fun instances() = buildString {
+fun instanceRun(cfg: EngineConfig = EngineConfig()): Instances {
     val z = java.time.ZoneId.of("Asia/Kolkata")
     fun at(d: Int, h: Int) = java.time.LocalDateTime.of(2026, 11, d, h, 0).atZone(z).toInstant().toEpochMilli()
     val r = java.util.Random(303)
@@ -60,12 +62,17 @@ private fun instances() = buildString {
             else -> "$title is cancelled" to want.span!!.start - 2 * HOUR
         }
         val m = Signal("m", "m", Modality.CHAT, text, "raw", Span(whenMs, whenMs), z.id, MIN, "chat:a", sender = "Asha")
-        val hit = reconstruct(plans + m).claims.filter { it.signalId == "m" && it.predicate in setOf(Predicate.CANCELLED, Predicate.OCCURRED) && it.planId != null }.map { it.planId }.distinct()
+        val hit = reconstruct(plans + m, cfg = cfg).claims.filter { it.signalId == "m" && it.predicate in setOf(Predicate.CANCELLED, Predicate.OCCURRED) && it.planId != null }.map { it.planId }.distinct()
         when { hit.size > 1 -> spread++; hit.isEmpty() -> abstained++; hit.single() == want.id -> right++; else -> wrong++ }
     }
-    appendLine("## Which event is meant? ($total generated cases, seed 303, first run)"); appendLine()
+    return Instances(right, wrong, spread, abstained, total)
+}
+
+private fun instances() = buildString {
+    val x = instanceRun()
+    appendLine("## Which event is meant? (${x.total} generated cases, seed 303, first run)"); appendLine()
     appendLine("Ten plans each: two titles on five consecutive days. Messages use today, tomorrow, a weekday, or no date."); appendLine()
-    appendLine("| Correct instance | Wrong instance | Attached to several | Abstained |"); appendLine("|---|---|---|---|"); appendLine("| $right | $wrong | $spread | $abstained |"); appendLine()
+    appendLine("| Correct instance | Wrong instance | Attached to several | Abstained |"); appendLine("|---|---|---|---|"); appendLine("| ${x.right} | ${x.wrong} | ${x.spread} | ${x.abstained} |"); appendLine()
 }
 
 private fun timing() = buildString {
