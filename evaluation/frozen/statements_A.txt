@@ -1,0 +1,42 @@
+# Frozen before the semantic layer was written. text | effect | hedged
+# Effects: OCCURRED NOT_OCCURRED CANCELLED NOT_CANCELLED RESCHEDULED SCHEDULED NONE
+The seminar ended a while ago | OCCURRED | no
+Has the seminar been cancelled | NONE | no
+Anyone know whether the seminar is on | NONE | no
+The seminar will be held in the big hall | SCHEDULED | no
+I plan to go to the seminar | NONE | no
+Suppose the seminar gets cancelled, what then | NONE | no
+The seminar got called off this morning | CANCELLED | no
+Perhaps the seminar got called off | CANCELLED | yes
+Nobody cancelled the seminar | NOT_CANCELLED | no
+The seminar never took place | NOT_OCCURRED | no
+I skipped the seminar | NOT_OCCURRED | no
+We sat through the whole seminar | OCCURRED | no
+I think the seminar went fine | OCCURRED | yes
+The seminar has been pushed to 4 pm | RESCHEDULED | no
+The seminar may be pushed to 4 pm | RESCHEDULED | yes
+The seminar is still on | NOT_CANCELLED | no
+Let us cancel the seminar | NONE | no
+I cancelled my cab after the seminar | NONE | no
+Bring your notes for the seminar | NONE | no
+The seminar was really interesting | OCCURRED | no
+If the seminar happens I will come | NONE | no
+I would have attended the seminar | NONE | no
+The seminar was not postponed | NOT_CANCELLED | no
+The seminar is not going to happen | CANCELLED | no
+Congratulations on the seminar, everyone loved it | OCCURRED | no
+Did not attend the seminar | NOT_OCCURRED | no
+I heard the seminar was cancelled | CANCELLED | yes
+Seminar starts at 3 pm | SCHEDULED | no
+The seminar started at 3 pm | OCCURRED | no
+Looking forward to the seminar | NONE | no
+Not sure if the seminar happened | NONE | no
+The seminar was almost cancelled | NONE | no
+The seminar is going on right now | OCCURRED | no
+Why was the seminar cancelled | CANCELLED | no
+Hope your seminar goes well | NONE | no
+All the best for the seminar | NONE | no
+We finished the seminar early | OCCURRED | no
+The seminar hall is near the gate | NONE | no
+It is not true that the seminar was cancelled | NOT_CANCELLED | no
+The seminar might not happen | CANCELLED | yes

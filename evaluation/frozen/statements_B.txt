@@ -1,0 +1,31 @@
+# Second frozen set, only for the final assessment. text | effect | hedged
+The workshop wrapped up at noon | OCCURRED | no
+Is the workshop over | NONE | no
+Workshop cancelled today | CANCELLED | no
+Workshop is off | CANCELLED | no
+Workshop not cancelled, come fast | NOT_CANCELLED | no
+They could cancel the workshop | CANCELLED | yes
+The workshop has been deferred to Monday | RESCHEDULED | no
+I enjoyed the workshop | OCCURRED | no
+I missed the workshop | NOT_OCCURRED | no
+I was absent for the workshop | NOT_OCCURRED | no
+We will attend the workshop | NONE | no
+Can we shift the workshop | NONE | no
+Maybe the workshop happened without us | OCCURRED | yes
+The workshop did not happen | NOT_OCCURRED | no
+Thanks for coming to the workshop | OCCURRED | no
+Should I attend the workshop | NONE | no
+Unless it rains the workshop will happen | NONE | no
+The workshop is confirmed for 5 pm | SCHEDULED | no
+Workshop going ahead as planned | NOT_CANCELLED | no
+Your workshop was excellent | OCCURRED | no
+I am preparing for the workshop | NONE | no
+The workshop got delayed to 6 pm | RESCHEDULED | no
+Please cancel the workshop booking | NONE | no
+Wondering whether the workshop was cancelled | NONE | no
+The workshop has begun | OCCURRED | no
+Workshop certificates are ready | NONE | no
+I doubt the workshop happened | NONE | no
+Apparently the workshop is cancelled | CANCELLED | yes
+The workshop was held online | OCCURRED | no
+The workshop was neither cancelled nor moved | NOT_CANCELLED | no
