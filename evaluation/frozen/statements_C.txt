@@ -1,0 +1,31 @@
+# Stress set: informal texting, written after the rules but before any run. text | effect | hedged
+prof didnt come so no seminar today | CANCELLED | no
+seminar got over early | OCCURRED | no
+seminar done and dusted | OCCURRED | no
+seminar cancel ho gaya | CANCELLED | no
+sir postponed seminar to monday | RESCHEDULED | no
+seminar was lit | OCCURRED | no
+bro the seminar was so long i slept | OCCURRED | no
+seminar hua kya | NONE | no
+guys seminar cancelled or what | NONE | no
+just came out of the seminar | OCCURRED | no
+on my way to the seminar | NONE | no
+reached late for the seminar | OCCURRED | no
+seminar shifted online | RESCHEDULED | no
+seminar is happening btw | OCCURRED | no
+seminar pakka cancel | CANCELLED | no
+mostly seminar will get cancelled | CANCELLED | yes
+seminar wasnt that bad | OCCURRED | no
+no seminar tomorrow | CANCELLED | no
+seminar had to be stopped midway | OCCURRED | no
+couldnt make it to the seminar sorry | NOT_OCCURRED | no
+seminar attendance was taken twice | OCCURRED | no
+waiting outside for the seminar to begin | NONE | no
+they announced the seminar is not happening | CANCELLED | no
+seminar cancelled lol jk | NONE | no
+heard seminar is on | NOT_CANCELLED | yes
+seminar slides are with asha | NONE | no
+seminar ka time change hua to 5 pm | RESCHEDULED | no
+we are in the seminar now | OCCURRED | no
+seminar rocks | NONE | no
+seminar room is locked | NONE | no
