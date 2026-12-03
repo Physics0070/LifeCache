@@ -79,6 +79,7 @@ opposing items removed or added. Reality Diff can step through every import, bec
 | 3 Dec | 300 random days, 11 rules | Two failures: bare "Is physics class cancelled", and a copy of a copy. Fixed after red tests |
 | 3 Dec | 900 more days | A forwarded copy of a clock-repaired photo counted twice (3 days). Copies are now matched on original times too; 900 unseen days pass |
 | 3 Dec | Weights and parts made switchable for study | All evaluation results identical before and after |
+| 3 Dec | Watching recorded footage showed a later visit treated as an earlier one in What-if; a new random-day rule found a sibling | Visits are matched by shared evidence, or place and time. 121 tests and 600 unseen days pass |
 
 ## What the first held-out run meant
 The first design's settings did not generalise. Scenarios 8-10 are now seen, so any later clustering change needs new held-out cases,
