@@ -3,7 +3,7 @@ package dev.lifecache.engine
 enum class Modality { PHOTO, SCREENSHOT, CALENDAR, GPS, CHAT, DOCUMENT, APP, VOICE }
 enum class Origin { DEVICE, IMPORTED, SAMPLE }
 enum class Status { OBSERVED, INFERRED, CONFLICTING, UNKNOWN }
-enum class Predicate { CAPTURED, RECORDED, SAID, USED, WROTE, PLANNED, AT, STARTS_AT, CANCELLED }
+enum class Predicate { CAPTURED, RECORDED, SAID, USED, WROTE, PLANNED, AT, STARTS_AT, CANCELLED, OCCURRED, NOT_OCCURRED, NOT_CANCELLED }
 enum class ConflictType { SPATIAL, TEMPORAL, PLAN_VS_ACTUAL, SEMANTIC }
 enum class Choice { PREFER_A, PREFER_B, UNCERTAIN, CORRECTION }
 
@@ -51,6 +51,9 @@ data class Claim(
     val id: String, val predicate: Predicate, val topic: String, val value: String,
     val span: Span, val signalId: String, val relevance: Double, val direct: Boolean, val geo: Geo? = null,
     val named: Boolean = false,
+    val planId: String? = null,          // the one calendar entry this is about
+    val candidates: List<String> = emptyList(), // plausible entries when the reference is ambiguous
+    val hedged: Boolean = false,
 )
 
 data class ScoreBreakdown(

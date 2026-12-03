@@ -42,7 +42,7 @@ class VerifiedFailuresTest {
 
     @Test fun f3_ambiguousTargetIsNotSpread() {
         val a = plan("a", 26)
-        val b = plan("b", 26)
+        val b = plan("b", 26).let { it.copy(span = Span(at(26, 15), at(26, 16))) }
         val m = msg(25, 12, "The project presentation is cancelled")
         assertTrue("CANCELLED" !in kinds(story("a", a, b, m)))
         assertTrue("CANCELLED" !in kinds(story("b", a, b, m)))

@@ -180,7 +180,7 @@ private fun gaps(
                     !pl.cancelled && s.modality in setOf(Modality.APP, Modality.DOCUMENT, Modality.SCREENSHOT) &&
                         pl.span!!.start >= gap.start && pl.span.start - gap.start <= 2 * HOUR && tokens(pl.text).any(words::contains)
                 }?.let { pl ->
-                    val con = cancels.filter { it.topic == pl.text }.map { it.signalId }
+                    val con = cancels.filter { it.planId == pl.id && !it.hedged }.map { it.signalId }
                     hyp("PREPARATION", "Preparing for ${pl.text}", Span(gap.start, minOf(gap.end, pl.span!!.start).coerceAtLeast(gap.start)), .5,
                         listOf(left, pl.id), con, "Related material was open shortly before the planned start.")
                 }
@@ -192,7 +192,7 @@ private fun gaps(
             plans.firstOrNull { !it.cancelled && it.span!!.overlaps(gap) }?.let { pl ->
                 val sp = Span(maxOf(gap.start, pl.span!!.start), minOf(gap.end, pl.span.end))
                 if (sp.end - sp.start >= 5 * MIN) hyp("SCHEDULED", "Possibly at ${pl.text}", sp, .4, listOf(pl.id),
-                    cancels.filter { it.topic == pl.text }.map { it.signalId }, "It was scheduled then; a schedule alone does not prove attendance.")
+                    cancels.filter { it.planId == pl.id && !it.hedged }.map { it.signalId }, "It was scheduled then; a schedule alone does not prove attendance.")
             }
             val top = hs.sortedWith(compareBy({ -it.score }, { it.rule })).take(2)
             // Only the part a rule can justify is labelled; the rest of the gap stays unknown.

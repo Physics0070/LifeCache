@@ -6,23 +6,22 @@ import java.time.ZoneId
 private val OWNER = setOf("me", "you", "i")
 private val PRESENCE = Regex("\\b(i'?m|i am|we are|we're|inside|reached|arrived|currently|standing in|here in|here at)\\b", RegexOption.IGNORE_CASE)
 private val RELOCATE = Regex("\\b(moved|shifted|changed|relocated) to\\b", RegexOption.IGNORE_CASE)
-private val CANCEL = Regex("\\bcancel(l)?ed\\b", RegexOption.IGNORE_CASE)
-private val NEGATED = Regex("\\b(not|never|no longer|isn't|wasn't|aren't|near|nearby|towards|leaving|left)\\b", RegexOption.IGNORE_CASE)
-private val START = Regex("\\b(?:starts?|begins?|rescheduled|postponed|moved)\\s+(?:at|to)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?\\b", RegexOption.IGNORE_CASE)
+private val NOT_THERE = Regex("\\b(not|never|no longer|isn't|wasn't|aren't|near|nearby|towards|leaving|left)\\b", RegexOption.IGNORE_CASE)
 
 /** Turns signals into small typed statements. A calendar entry only ever yields a PLANNED claim. */
 fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim> {
     val plans = signals.filter { it.modality == Modality.CALENDAR && it.span != null }
     val places = (waypoints.map { it.name } + plans.mapNotNull { it.place }).distinct().sortedByDescending { it.length }
     fun geoOf(place: String) = waypoints.firstOrNull { samePlace(it.name, place) }?.geo
-    val planWords = plans.map { it to tokens(it.text).toSet() }
+    val index = PlanIndex(plans)
+    val planById = plans.associateBy { it.id }
     val out = mutableListOf<Claim>()
 
     for (s in signals) {
         val span = s.span ?: continue
         val made = HashMap<Predicate, Int>()
-        fun add(p: Predicate, topic: String, value: String, rel: Double, direct: Boolean, geo: Geo? = null, named: Boolean = false) {
-            out += Claim("${s.id}:$p:${made.getOrDefault(p, 0)}", p, topic, value, span, s.id, rel, direct, geo, named)
+        fun add(p: Predicate, topic: String, value: String, rel: Double, direct: Boolean, geo: Geo? = null, named: Boolean = false, plan: String? = null, maybe: List<String> = emptyList(), hedged: Boolean = false) {
+            out += Claim("${s.id}:$p:${made.getOrDefault(p, 0)}", p, topic, value, span, s.id, rel, direct, geo, named, plan, maybe, hedged)
             made[p] = made.getOrDefault(p, 0) + 1
         }
         when (s.modality) {
@@ -32,33 +31,50 @@ fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim>
             Modality.CHAT -> add(Predicate.SAID, s.sender ?: "unknown sender", s.text, 1.0, true)
             Modality.DOCUMENT -> add(Predicate.WROTE, "document", s.text, .8, true)
             Modality.APP -> add(Predicate.USED, s.text, s.text, 1.0, true)
-            Modality.CALENDAR -> add(Predicate.PLANNED, s.text, s.place ?: "", 1.0, true, s.place?.let(::geoOf))
+            Modality.CALENDAR -> add(Predicate.PLANNED, s.text, s.place ?: "", 1.0, true, s.place?.let(::geoOf), plan = s.id)
             Modality.GPS -> if (s.geo != null) add(Predicate.AT, "owner", s.place ?: coords(s.geo), 1.0, true, s.geo)
         }
-        if (s.modality == Modality.CALENDAR && s.cancelled) add(Predicate.CANCELLED, s.text, s.text, 1.0, true)
+        if (s.modality == Modality.CALENDAR && s.cancelled) add(Predicate.CANCELLED, s.text, s.text, 1.0, true, plan = s.id)
         if (s.modality == Modality.PHOTO && s.geo != null) {
             val near = waypoints.minByOrNull { haversine(it.geo, s.geo) }?.takeIf { haversine(it.geo, s.geo) <= 100 }
             add(Predicate.AT, "owner", near?.name ?: coords(s.geo), .9, true, s.geo)
         }
         if (s.modality == Modality.GPS || s.modality == Modality.CALENDAR || s.modality == Modality.APP) continue
 
-        for (line in s.text.split(Regex("(?<=[.!?\\n])"))) {
-            if (line.trimEnd().endsWith("?")) continue // a question states nothing
-            val negated = NEGATED.containsMatchIn(line)
+        var lastTopic = emptySet<String>()
+        for (line in clauses(s.text)) {
+            val words = tokens(line).toSet()
+            val named = words.filter { w -> plans.isNotEmpty() && w in index.vocabulary }.toSet()
+            // "It was cancelled" refers back to the subject of the previous clause, if there was one.
+            val subject = named.ifEmpty { if (Regex("\\b(it|that|this)\\b", RegexOption.IGNORE_CASE).containsMatchIn(line)) lastTopic else emptySet() }
+            if (named.isNotEmpty()) lastTopic = named
+            val st = interpret(line, subject)
+            val states = st.type !in setOf(StatementType.QUESTION, StatementType.HYPOTHETICAL, StatementType.SUGGESTION) && !st.hedged
             val place = places.firstOrNull { line.contains(it, ignoreCase = true) }
-            val words = tokens(line)
-            val plan = planWords.filter { (_, w) -> words.any(w::contains) }.map { it.first }
-                .minByOrNull { it.span!!.gapTo(span) }
+            val m = if (subject.isEmpty()) Match(null, emptyList()) else index.resolve(subject, st, span)
+            val plan = m.plan
             val ownWords = s.modality == Modality.VOICE || (s.modality == Modality.CHAT && s.sender?.lowercase() in OWNER)
-            if (place != null && !negated) {
-                if (RELOCATE.containsMatchIn(line) && plan != null) add(Predicate.PLANNED, plan.text, place, .8, true, geoOf(place))
-                else if (ownWords && PRESENCE.containsMatchIn(line)) add(Predicate.AT, "owner", place, .85, true, geoOf(place), true)
+            if (place != null && states && !NOT_THERE.containsMatchIn(line)) {
+                if (RELOCATE.containsMatchIn(line)) { if (plan != null) add(Predicate.PLANNED, plan.text, place, .8, true, geoOf(place), plan = plan.id) }
+                else if (ownWords && st.type != StatementType.INTENTION && PRESENCE.containsMatchIn(line)) add(Predicate.AT, "owner", place, .85, true, geoOf(place), true)
                 // Text visible in a photo suggests a place but does not record the owner's position.
                 else if (s.modality == Modality.PHOTO) add(Predicate.AT, "owner", place, .6, false, geoOf(place), true)
             }
-            if (plan != null && !negated) {
-                if (CANCEL.containsMatchIn(line)) add(Predicate.CANCELLED, plan.text, plan.text, .9, true)
-                START.find(line)?.let { add(Predicate.STARTS_AT, plan.text, clock(it, plan), .9, true) }
+            if (m.candidates.isEmpty()) continue
+            val topic = plan?.text ?: m.candidates.first().text
+            val maybe = if (plan == null) m.candidates.map { it.id } else emptyList()
+            fun say(p: Predicate, v: String, rel: Double = .9) = add(p, topic, v, rel, true, plan = plan?.id, maybe = maybe, hedged = st.hedged)
+            val clock = plan?.let { timeIn(line, Instant.ofEpochMilli(it.span!!.start).atZone(ZoneId.of(it.zone)).toLocalTime()) }?.toString()
+            when (st.effect) {
+                Effect.CANCELLED -> say(Predicate.CANCELLED, topic)
+                Effect.NOT_CANCELLED -> say(Predicate.NOT_CANCELLED, topic)
+                Effect.RESCHEDULED -> say(Predicate.STARTS_AT, clock ?: "a later time")
+                Effect.SCHEDULED -> if (clock != null) say(Predicate.STARTS_AT, clock)
+                Effect.OCCURRED -> say(Predicate.OCCURRED, line)
+                Effect.NOT_OCCURRED -> say(Predicate.NOT_OCCURRED, line)
+                // A photo of the activity's own sign or slide, taken while it was due, is weak support that it was on.
+                Effect.NONE -> if (s.modality == Modality.PHOTO && st.type == StatementType.UNKNOWN && plan != null && plan.span!!.widen(5 * MIN).overlaps(span))
+                    add(Predicate.OCCURRED, topic, line, .6, false, plan = plan.id)
             }
         }
     }
@@ -66,19 +82,6 @@ fun extractClaims(signals: List<Signal>, waypoints: List<Waypoint>): List<Claim>
 }
 
 fun coords(g: Geo) = "%.4f, %.4f".format(java.util.Locale.ROOT, g.lat, g.lon)
-
-/** "10:30" without am/pm takes whichever half of the day is closer to the plan. */
-private fun clock(m: MatchResult, plan: Signal): String {
-    var h = m.groupValues[1].toInt() % 24
-    val min = m.groupValues[2].ifEmpty { "0" }.toInt() % 60
-    val planHour = Instant.ofEpochMilli(plan.span!!.start).atZone(ZoneId.of(plan.zone)).hour
-    when (m.groupValues[3].lowercase()) {
-        "pm" -> if (h < 12) h += 12
-        "am" -> if (h == 12) h = 0
-        else -> if (h < 12 && kotlin.math.abs(h + 12 - planHour) < kotlin.math.abs(h - planHour)) h += 12
-    }
-    return "%02d:%02d".format(h, min)
-}
 
 /** Detects only structured, like-for-like disagreements; different wording alone is never a conflict. */
 fun detectContradictions(claims: List<Claim>, signals: Map<String, Signal>, assertions: List<UserAssertion>): List<Contradiction> {
@@ -110,25 +113,29 @@ fun detectContradictions(claims: List<Claim>, signals: Map<String, Signal>, asse
     for (i in planned.indices) for (j in i + 1 until planned.size) {
         val a = planned[i]
         val b = planned[j]
-        if (a.topic == b.topic && a.signalId != b.signalId && !samePlace(a.value, b.value))
+        if (a.planId != null && a.planId == b.planId && a.signalId != b.signalId && !samePlace(a.value, b.value))
             add(ConflictType.SEMANTIC, a, b, "Sources disagree on the venue: ${a.value} or ${b.value}")
     }
-    val starts = claims.filter { it.predicate == Predicate.STARTS_AT }
+    val starts = claims.filter { it.predicate == Predicate.STARTS_AT && it.planId != null && !it.hedged && it.value[0].isDigit() }
     for (c in starts) {
-        claims.filter { it.predicate == Predicate.PLANNED && it.topic == c.topic && signals.getValue(it.signalId).modality == Modality.CALENDAR }
+        claims.filter { it.predicate == Predicate.PLANNED && it.signalId == c.planId }
             .forEach { p ->
                 val s = signals.getValue(p.signalId)
                 val t = Instant.ofEpochMilli(p.span.start).atZone(ZoneId.of(s.zone)).toLocalTime().toString().take(5)
                 if (t != c.value) add(ConflictType.SEMANTIC, p, c, "Calendar start is $t, but a message says ${c.value}")
             }
-        starts.filter { it.id > c.id && it.topic == c.topic && it.value != c.value }
+        starts.filter { it.id > c.id && it.planId == c.planId && it.value != c.value }
             .forEach { add(ConflictType.SEMANTIC, c, it, "Messages give different start times: ${c.value} and ${it.value}") }
     }
-    for (c in claims.filter { it.predicate == Predicate.CANCELLED }) {
+    for (c in claims.filter { it.predicate == Predicate.CANCELLED && it.planId != null && !it.hedged }) {
         val plan = claims.firstOrNull {
-            it.predicate == Predicate.PLANNED && it.topic == c.topic && signals.getValue(it.signalId).modality == Modality.CALENDAR
+            it.predicate == Predicate.PLANNED && it.signalId == c.planId
         } ?: continue
         val topic = tokens(c.topic).toSet()
+        claims.filter { it.predicate == Predicate.NOT_CANCELLED && it.planId == c.planId && !it.hedged }
+            .forEach { add(ConflictType.SEMANTIC, c, it, "One source says ${c.topic} was cancelled, another says it was not") }
+        claims.filter { it.predicate == Predicate.OCCURRED && it.planId == c.planId && !it.hedged && it.direct }
+            .forEach { add(ConflictType.SEMANTIC, c, it, "One source says ${c.topic} was cancelled, another says it took place") }
         val happened = claims.filter {
             it.predicate in setOf(Predicate.CAPTURED, Predicate.RECORDED) && plan.span.overlaps(it.span) &&
                 tokens(it.value).any(topic::contains)
@@ -136,6 +143,9 @@ fun detectContradictions(claims: List<Claim>, signals: Map<String, Signal>, asse
         if (happened.map(::src).distinct().size >= 2)
             add(ConflictType.PLAN_VS_ACTUAL, c, happened.first(), "Marked cancelled, but independent recordings mention it during the planned time")
     }
+    for (c in claims.filter { it.predicate == Predicate.NOT_OCCURRED && it.planId != null && !it.hedged })
+        claims.filter { it.predicate == Predicate.OCCURRED && it.planId == c.planId && !it.hedged && it.direct }
+            .forEach { add(ConflictType.SEMANTIC, c, it, "Sources disagree about whether ${c.topic} took place") }
     claims.filter { it.predicate == Predicate.CAPTURED && signals.getValue(it.signalId).adjustmentMs != 0L }
         .groupBy(::src).values.forEach { g ->
             val gps = at.firstOrNull { signals.getValue(it.signalId).modality == Modality.GPS } ?: return@forEach
