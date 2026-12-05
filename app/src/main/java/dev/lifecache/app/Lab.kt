@@ -1,6 +1,10 @@
 package dev.lifecache.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -21,7 +25,7 @@ import dev.lifecache.engine.*
 @Composable
 fun ChangeRow(c: ClaimChange) = Panel(Modifier.fillMaxWidth()) {
     val up = (c.after ?: 0) > (c.before ?: 0)
-    Soft(c.about)
+    Eyebrow(c.about)
     Text(c.claim, style = MaterialTheme.typography.titleMedium)
     Spacer(Modifier.height(Gap.s))
     SupportBar(c.after, tone(c.afterStatus), ghost = c.before)
@@ -50,7 +54,11 @@ fun LabScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
             if (s.removed.isNotEmpty()) Button({ vm.restore() }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Restore all evidence") }
         }
         if (x != null) {
-            items(x.headlines) { (a, b) -> Panel(Modifier.fillMaxWidth()) { Soft("With all evidence"); Text(a); Spacer(Modifier.height(10.dp)); Soft("In this experiment"); Text(b, style = MaterialTheme.typography.titleMedium, color = LocalPalette.current.unsure) } }
+            items(x.headlines) { (a, b) -> Panel(Modifier.fillMaxWidth(), tint = LocalPalette.current.unsure) {
+                Eyebrow("With all evidence"); Spacer(Modifier.height(4.dp)); Text(a, style = MaterialTheme.typography.bodyLarge)
+                Text("↓", Modifier.padding(vertical = 6.dp), color = LocalPalette.current.soft, fontSize = 20.sp)
+                Eyebrow("In this experiment", color = LocalPalette.current.unsure); Spacer(Modifier.height(4.dp)); Text(b, style = MaterialTheme.typography.titleLarge, color = LocalPalette.current.unsure)
+            } }
             item { Heading(if (x.claims.isEmpty()) "No claim changed" else "${x.claims.size} claims changed"); if (x.newConflicts + x.goneConflicts > 0) Soft("${x.goneConflicts} disagreements gone, ${x.newConflicts} new") else if (x.claims.isEmpty()) Soft("The rest of the evidence supports the same conclusions.") }
             items(x.claims, key = { it.about + it.claim }) { ChangeRow(it) }
         }
@@ -88,18 +96,35 @@ fun AskScreen(s: UiState, vm: LifeViewModel, onOpen: (String) -> Unit, onAction:
                     Text("Ask about a day", style = MaterialTheme.typography.headlineMedium)
                     Soft("Questions are matched by rules. Every fact comes from your evidence.", Modifier.padding(vertical = Gap.s))
                 }
+                Eyebrow("Try asking", Modifier.padding(top = Gap.m, bottom = 4.dp))
                 listOf("What happened during my college presentation last Thursday?", "Where did I go last Thursday?", "How long was I at the cafe last Thursday?", "Which memories have the weakest evidence?", "Which part of my day is missing?").forEach { t ->
-                    Panel(Modifier.fillMaxWidth().padding(vertical = 4.dp), { send(t) }) { Text(t) }
+                    Panel(Modifier.fillMaxWidth().padding(vertical = 4.dp), { send(t) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Text(t, Modifier.weight(1f)); Text("›", color = LocalPalette.current.accent, fontSize = 22.sp) }
+                    }
                 }
             }
             items(s.turns) { t ->
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(t.question, style = MaterialTheme.typography.titleMedium, color = LocalPalette.current.accent)
-                    Text(t.answer.direct, style = MaterialTheme.typography.headlineSmall)
-                    t.answer.lines.forEach { l ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = l.eventId != null, onClickLabel = "Open evidence") { l.eventId?.let(onOpen) }, verticalAlignment = Alignment.CenterVertically) {
-                            Text(l.text, Modifier.weight(1f))
-                            l.status?.let { st -> StatusTag(st, when (st) { Status.OBSERVED -> "recorded"; Status.INFERRED -> "inferred"; Status.CONFLICTING -> "disputed"; Status.UNKNOWN -> "unknown" }, Modifier.padding(start = Gap.s)) }
+                    val p = LocalPalette.current
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                        Text(t.question, Modifier.fillMaxWidth(.86f).clip(Corner).background(p.accent.copy(alpha = .14f)).padding(14.dp), style = MaterialTheme.typography.titleMedium, color = p.ink)
+                    }
+                    val lead = t.answer.lines.mapNotNull { it.status }.let { l -> if (Status.CONFLICTING in l) Status.CONFLICTING else l.firstOrNull() }
+                    Panel(Modifier.fillMaxWidth(), tint = lead?.let { tone(it) }) {
+                        Eyebrow("Answer from your evidence")
+                        Spacer(Modifier.height(6.dp))
+                        Text(t.answer.direct, style = MaterialTheme.typography.headlineSmall)
+                        val support = Regex("\\s*\\(support (\\d+)\\)")
+                        t.answer.lines.forEachIndexed { k, l ->
+                            HorizontalDivider(Modifier.padding(top = if (k == 0) 12.dp else 0.dp), color = p.line.copy(alpha = .5f))
+                            val n = support.find(l.text)?.groupValues?.get(1)
+                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = l.eventId != null, onClickLabel = "Open evidence") { l.eventId?.let(onOpen) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(l.text.replace(support, ""), style = MaterialTheme.typography.bodyLarge)
+                                    l.status?.let { st -> StatusTag(st, when (st) { Status.OBSERVED -> "recorded"; Status.INFERRED -> "inferred"; Status.CONFLICTING -> "disputed"; Status.UNKNOWN -> "unknown" }, Modifier.padding(top = 4.dp)) }
+                                }
+                                n?.let { Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) { Text(it, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = l.status?.let { s -> tone(s) } ?: p.ink); Text("support", fontSize = 11.sp, color = p.soft) } }
+                            }
                         }
                     }
                     t.answer.uncertain?.let { StatusTag(Status.UNKNOWN, it) }

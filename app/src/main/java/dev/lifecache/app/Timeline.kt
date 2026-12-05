@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -60,7 +61,11 @@ fun Fact(k: String, v: String) = Row(Modifier.fillMaxWidth().padding(vertical = 
 
 @Composable
 fun Back(title: String, onBack: () -> Unit) = Column {
-    TextButton(onBack, contentPadding = PaddingValues(0.dp)) { Text("‹ Back") }
+    Row(Modifier.clip(Pillshape).clickable(onClickLabel = "Back", onClick = onBack).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowLeft, null, Modifier.size(32.dp).padding(4.dp), tint = LocalPalette.current.accent)
+        Text("Back", color = LocalPalette.current.accent, style = MaterialTheme.typography.labelLarge)
+    }
+    Spacer(Modifier.height(6.dp))
     Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
 }
 
@@ -70,25 +75,34 @@ fun EvidenceSheet(e: Event, s: UiState, vm: LifeViewModel, onXRay: (String) -> U
     val rec = s.rec ?: return
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = LocalPalette.current.raised) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp, 0.dp, 24.dp, 40.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(clockText(e.span, vm.zone), fontFamily = FontFamily.Monospace)
+            Eyebrow(clockText(e.span, vm.zone))
             Text(e.title, style = MaterialTheme.typography.headlineSmall)
-            StatusTag(e.status, word(e))
+            Pill(e.status, word(e))
             OutlinedButton({ onXRay(e.id) }, Modifier.heightIn(min = 48.dp)) { Text("Open Memory X-Ray") }
             Heading("Why does LifeCache think this?")
             Text(e.explanation)
             e.rule?.let { Fact("Inference rule", it.lowercase().replace('_', ' ')) }
             e.score?.let { b ->
-                Heading("Support score ${b.score} of 100")
-                SupportBar(b.score, tone(e.status))
-                Text("Strength of the available evidence. It is not a probability.", style = MaterialTheme.typography.bodySmall)
-                if (b.sources > 0) {
+                var how by rememberSaveable { mutableStateOf(false) }
+                Panel(Modifier.fillMaxWidth(), tint = tone(e.status)) {
+                    Eyebrow("Support")
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("${b.score}", fontSize = 40.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold, color = tone(e.status))
+                        Text(" of 100", color = LocalPalette.current.soft, modifier = Modifier.padding(bottom = 5.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    SupportBar(b.score, tone(e.status))
+                    Soft("How strong the evidence is. It is not a probability.", Modifier.padding(top = 8.dp))
+                }
+                TextButton({ how = !how }, contentPadding = PaddingValues(0.dp)) { Text(if (how) "Hide how the score is made" else "How the score is made") }
+                if (how && b.sources > 0) {
                     Fact("Source reliability", "%.2f × 35".format(b.reliability))
                     Fact("${b.sources} independent source${if (b.sources == 1) "" else "s"}", "%.2f × 30".format(b.corroboration))
                     Fact("Time precision", "%.2f × 20".format(b.precision))
                     Fact("Relevance", "%.2f × 15".format(b.relevance))
                     Fact("Disagreement", "−${b.penalty}")
                 }
-                Text(b.formula, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                if (how) Text(b.formula, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             }
             if (e.hypotheses.isNotEmpty()) {
                 Heading("Possible explanations")
@@ -109,8 +123,9 @@ fun EvidenceSheet(e: Event, s: UiState, vm: LifeViewModel, onXRay: (String) -> U
 fun SignalCard(id: String, rec: Reconstruction, s: UiState, vm: LifeViewModel) {
     val sig = rec.signals.firstOrNull { it.id == id } ?: return
     val art = s.artifacts.firstOrNull { it.id == sig.artifactId }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Panel(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Eyebrow(sig.modality.name.lowercase())
             if (sig.modality == Modality.PHOTO || sig.modality == Modality.SCREENSHOT) Thumb(sig.artifactId, vm)
             Text(art?.name ?: sig.provenance, fontWeight = FontWeight.Medium)
             if (sig.modality == Modality.CHAT || sig.modality == Modality.VOICE || sig.modality == Modality.PHOTO) clauses(sig.text).map { interpret(it) }.filter { it.type != StatementType.UNKNOWN }.take(3).forEach {
@@ -149,8 +164,8 @@ fun ConflictScreen(s: UiState, vm: LifeViewModel, onBack: () -> Unit) {
             Soft("Your choice is saved as your statement, not as proof. Nothing is deleted and every choice can be undone.")
         }
         items(groups, key = { it.id }) { g ->
-            Panel(Modifier.fillMaxWidth()) {
-                StatusTag(Status.CONFLICTING, g.type.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
+            Panel(Modifier.fillMaxWidth(), tint = LocalPalette.current.bad) {
+                Pill(Status.CONFLICTING, g.type.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })
                 Text(g.reason, Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(Gap.m)) {
                     SideColumn("A", g.left, rec, s, vm, Modifier.weight(1f))

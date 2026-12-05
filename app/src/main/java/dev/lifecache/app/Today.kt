@@ -74,7 +74,8 @@ fun TodayScreen(s: UiState, vm: LifeViewModel, onVault: () -> Unit, onOpen: (Str
             val i = s.days.indexOf(d.date)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Soft("Offline. Computed on this phone.")
+                    Chip("Offline, computed on this phone", LocalPalette.current.good)
+                    Spacer(Modifier.height(10.dp))
                     Text(d.date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.ENGLISH)), style = MaterialTheme.typography.headlineMedium)
                 }
                 IconButton({ vm.showDay(s.days[i - 1]) }, enabled = i > 0) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous recorded day") }
@@ -83,38 +84,46 @@ fun TodayScreen(s: UiState, vm: LifeViewModel, onVault: () -> Unit, onOpen: (Str
         }
         item {
             val st = coreState(s, d)
+            val lead = when (st) { CoreState.CONFLICT -> Status.CONFLICTING; CoreState.UNCERTAIN -> Status.UNKNOWN; else -> Status.OBSERVED }
+            val go = top.firstOrNull()?.eventId
             @Composable fun words() = Column {
-                StatusTag(when (st) { CoreState.CONFLICT -> Status.CONFLICTING; CoreState.UNCERTAIN -> Status.UNKNOWN; else -> Status.OBSERVED }, when (st) { CoreState.CONFLICT -> "Sources disagree"; CoreState.UNCERTAIN -> "Not enough evidence"; CoreState.WORKING -> "Reconstructing"; else -> "Reconstructed" })
-                Spacer(Modifier.height(6.dp))
-                Text(top.firstOrNull()?.text ?: "Little is recorded for this day", style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.clickable(enabled = top.firstOrNull()?.eventId != null, onClickLabel = "Open") { top.firstOrNull()?.eventId?.let(onStory) })
-                Soft("${r.signals.size} dated items, ${s.recMs} ms")
+                Pill(lead, when (st) { CoreState.CONFLICT -> "Sources disagree"; CoreState.UNCERTAIN -> "Not enough evidence"; CoreState.WORKING -> "Reconstructing"; else -> "Reconstructed" })
+                Spacer(Modifier.height(10.dp))
+                Text(top.firstOrNull()?.text ?: "Little is recorded for this day", style = MaterialTheme.typography.headlineSmall)
+                Soft("${r.signals.size} dated items, rebuilt in ${s.recMs} ms", Modifier.padding(top = 6.dp))
+                if (go != null) Text("See why  ›", Modifier.padding(top = 10.dp), color = LocalPalette.current.accent, style = MaterialTheme.typography.labelLarge)
             }
-            if (wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap.m)) { LifeCore(st, r.signals.size, 124.dp); words() }
-            else Column { LifeCore(st, r.signals.size, 110.dp); words() }
+            Panel(Modifier.fillMaxWidth(), if (go != null) ({ onStory(go) }) else null, tint = tone(lead)) {
+                if (wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap.m)) { LifeCore(st, r.signals.size, 112.dp); words() }
+                else Column { LifeCore(st, r.signals.size, 100.dp); words() }
+            }
         }
         item {
             val m = Modifier
-            @Composable fun coverage(mod: Modifier) = Panel(mod, onMap) { Ring(d.coverage, Modifier.size(92.dp), "of the recorded window has location"); Spacer(Modifier.height(6.dp)); Soft("location coverage") }
             val places = "${d.visits.map { it.name }.distinct().size}"
             val events = d.events.count { !it.isPlan && it.status != Status.UNKNOWN && !it.id.startsWith("at:") }
+            val none = d.window == null
             if (wide) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    coverage(m.weight(1f))
-                    Column(m.weight(1.35f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Metric(if (d.window == null) "–" else places, "places", m.weight(1f), onMap); Metric("$events", "moments", m.weight(1f)) }
-                        Metric(if (d.window == null) "not recorded" else distanceText(d.metres), "travelled", m.fillMaxWidth(), onMap)
+                Eyebrow("The day in numbers", Modifier.padding(top = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Panel(m.weight(.9f).heightIn(min = 118.dp), onMap) {
+                        Ring(d.coverage, Modifier.size(58.dp), "of the recorded window has location")
+                        Spacer(Modifier.height(4.dp))
+                        Text("covered", color = LocalPalette.current.soft, fontSize = 13.sp, maxLines = 1)
                     }
+                    Stat(if (none) "–" else places, "places", m.weight(.75f).heightIn(min = 118.dp), onMap)
+                    Stat(if (none) "–" else distanceText(d.metres), "travelled", m.weight(1.15f).heightIn(min = 118.dp), onMap)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Metric(if (d.window == null) "–" else durationText(d.stationary), "at places", m.weight(1.3f))
-                    Metric(if (d.window == null) "–" else durationText(d.travel), "moving", m.weight(1.2f))
-                    Metric("${gaps.size}", "unresolved", m.weight(1f), onGaps)
+                    Stat(if (none) "–" else compact(durationText(d.stationary)), "at places", m.weight(1f))
+                    Stat(if (none) "–" else compact(durationText(d.travel)), "moving", m.weight(1f))
+                    Stat("${gaps.size}", "unresolved", m.weight(.8f), onGaps, LocalPalette.current.unsure)
                 }
+                Soft("$events moments found", Modifier.padding(start = 4.dp))
             } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                coverage(m.fillMaxWidth())
-                listOf(places to "places", distanceText(d.metres) to "travelled", durationText(d.stationary) to "at places", durationText(d.travel) to "moving", "$events" to "moments").forEach { (v, l) -> Metric(v, l, m.fillMaxWidth()) }
-                Metric("${gaps.size}", "unresolved", m.fillMaxWidth(), onGaps)
+                Panel(m.fillMaxWidth(), onMap) { Row(verticalAlignment = Alignment.CenterVertically) { Ring(d.coverage, Modifier.size(64.dp), "of the recorded window has location"); Spacer(Modifier.width(12.dp)); Text("location covered") } }
+                listOf(places to "places", distanceText(d.metres) to "travelled", durationText(d.stationary) to "at places", durationText(d.travel) to "moving", "$events" to "moments").forEach { (v, l) -> Stat(compact(v), l, m.fillMaxWidth()) }
+                Stat("${gaps.size}", "unresolved", m.fillMaxWidth(), onGaps, LocalPalette.current.unsure)
             }
         }
         if (d.window != null) item {
@@ -127,9 +136,19 @@ fun TodayScreen(s: UiState, vm: LifeViewModel, onVault: () -> Unit, onOpen: (Str
             }
         }
         if (top.size > 1) {
-            item { Heading("Worth knowing") }
-            items(top.drop(1).take(3)) { i ->
-                Text(i.text, Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = i.eventId != null) { i.eventId?.let(onStory) }, style = MaterialTheme.typography.bodyLarge)
+            item {
+                Heading("Worth knowing")
+                Panel(Modifier.fillMaxWidth()) {
+                    top.drop(1).take(3).forEachIndexed { k, i ->
+                        if (k > 0) HorizontalDivider(Modifier.padding(vertical = 10.dp), color = LocalPalette.current.line.copy(alpha = .6f))
+                        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable(enabled = i.eventId != null) { i.eventId?.let(onStory) }, verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).clip(Pillshape).background(LocalPalette.current.accent))
+                            Spacer(Modifier.width(12.dp))
+                            Text(i.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                            if (i.eventId != null) Text("›", color = LocalPalette.current.soft, fontSize = 22.sp)
+                        }
+                    }
+                }
             }
         }
         if (stories.isNotEmpty()) {
@@ -157,12 +176,12 @@ fun TodayScreen(s: UiState, vm: LifeViewModel, onVault: () -> Unit, onOpen: (Str
 }
 
 @Composable
-fun StoryPanel(st: Story, vm: LifeViewModel, onClick: () -> Unit) = Panel(Modifier.fillMaxWidth(), onClick) {
-    Soft("${clockText(st.span, vm.zone)}  ${st.topic}")
-    Spacer(Modifier.height(4.dp))
+fun StoryPanel(st: Story, vm: LifeViewModel, onClick: () -> Unit) = Panel(Modifier.fillMaxWidth(), onClick, tint = tone(st.status)) {
+    Eyebrow("${clockText(st.span, vm.zone)}  ·  ${st.topic}")
+    Spacer(Modifier.height(6.dp))
     Text(st.headline, style = MaterialTheme.typography.titleMedium)
-    Spacer(Modifier.height(8.dp))
-    StatusTag(st.status, st.lifecycle + (st.testimony?.let { ". You said: $it" } ?: ""))
+    Spacer(Modifier.height(10.dp))
+    Pill(st.status, st.lifecycle + (st.testimony?.let { ". You said: $it" } ?: ""))
     val occ = st.facets.firstOrNull { it.type == "OCCURRENCE" }
     if (occ != null) { Spacer(Modifier.height(10.dp)); SupportBar(occ.score, tone(occ.status)); Soft(if (occ.score == null) "Whether it took place: not enough evidence" else "It took place: support ${occ.score}", Modifier.padding(top = 4.dp)) }
 }

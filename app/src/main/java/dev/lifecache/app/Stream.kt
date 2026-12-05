@@ -46,28 +46,32 @@ fun StreamScreen(s: UiState, vm: LifeViewModel, onConflicts: () -> Unit, onLab: 
         item {
             Text("Timeline", style = MaterialTheme.typography.headlineMedium)
             Soft(d?.date?.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.ENGLISH)) ?: "Nothing recorded yet")
-            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("Evidence only", style = MaterialTheme.typography.titleMedium); Soft("Hide everything LifeCache inferred") }
-                Switch(s.evidenceOnly, { vm.setEvidenceOnly(it) }, Modifier.semantics { contentDescription = "Evidence only" })
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
-                Status.entries.forEach { st -> FilterChip(status == st.name, { status = if (status == st.name) null else st.name }, { Text(when (st) { Status.OBSERVED -> "Recorded"; Status.INFERRED -> "Inferred"; Status.CONFLICTING -> "Disputed"; Status.UNKNOWN -> "Unknown" }) }) }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
-                mods.values.map { it.modality.name }.distinct().sorted().forEach { m -> FilterChip(type == m, { type = if (type == m) null else m }, { Text(m.lowercase()) }) }
-                d?.visits.orEmpty().map { it.name }.distinct().forEach { n -> FilterChip(place == n, { place = if (place == n) null else n }, { Text(n) }) }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
-                FilledTonalButton(onLab, Modifier.heightIn(min = 48.dp)) { Text("What if?") }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 14.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+                Button(onLab, Modifier.heightIn(min = 48.dp)) { Text("What if?") }
                 remember(r) { groupConflicts(r?.contradictions.orEmpty()).size }.takeIf { it > 0 }?.let { OutlinedButton(onConflicts, Modifier.heightIn(min = 48.dp)) { Text("$it conflict${if (it == 1) "" else "s"}") } }
                 if (vm.batches().size > 1) OutlinedButton(onDiff, Modifier.heightIn(min = 48.dp)) { Text("Reality Diff") }
+            }
+            Panel(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Evidence only", style = MaterialTheme.typography.titleMedium); Soft("Hide everything LifeCache inferred") }
+                    Switch(s.evidenceOnly, { vm.setEvidenceOnly(it) }, Modifier.semantics { contentDescription = "Evidence only" })
+                }
+                Eyebrow("Filter", Modifier.padding(top = 12.dp, bottom = 4.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+                    Status.entries.forEach { st -> FilterChip(status == st.name, { status = if (status == st.name) null else st.name }, { Text(when (st) { Status.OBSERVED -> "Recorded"; Status.INFERRED -> "Inferred"; Status.CONFLICTING -> "Disputed"; Status.UNKNOWN -> "Unknown" }) }) }
+                    mods.values.map { it.modality.name }.distinct().sorted().forEach { m -> FilterChip(type == m, { type = if (type == m) null else m }, { Text(m.lowercase()) }) }
+                    d?.visits.orEmpty().map { it.name }.distinct().forEach { n -> FilterChip(place == n, { place = if (place == n) null else n }, { Text(n) }) }
+                }
             }
             if (d != null && hours.isEmpty()) Soft("Nothing matches these filters.", Modifier.padding(vertical = Gap.l))
         }
         hours.toSortedMap().forEach { (h, list) ->
             item(key = "h$h") {
                 val where = d?.visits?.firstOrNull { v -> list.any { it.span.overlaps(v.span) } }?.name
-                Text("%02d:00".format(Locale.ROOT, h) + (where?.let { "   $it" } ?: ""), Modifier.padding(top = 18.dp, bottom = 6.dp), style = MaterialTheme.typography.titleMedium, color = LocalPalette.current.accent)
+                Row(Modifier.padding(top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Chip("%02d:00".format(Locale.ROOT, h))
+                    where?.let { Text("  $it", style = MaterialTheme.typography.titleMedium) }
+                }
             }
             items(list, key = { it.id }) { e ->
                 MemoryRow(e, s, vm, mods, open == e.id, { open = if (open == e.id) null else e.id }, { if (e.isPlan) onStory(e.id) else onOpen(e.id) })

@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -44,6 +45,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent { LifeTheme { App() } }
     }
+
+    @Deprecated("Needed for the device-credential screen on Android 8 and 9")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        AppLock.result(requestCode, resultCode == RESULT_OK)
+    }
 }
 
 @Composable
@@ -54,11 +61,21 @@ private fun App(vm: LifeViewModel = viewModel()) {
     var event by rememberSaveable { mutableStateOf<String?>(null) }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(owner) { // recording never continues once the app is left
-        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) vm.stopRecording() }
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) { vm.stopRecording(); vm.lockNow() } }
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }
+    val act = LocalContext.current as android.app.Activity
+    LaunchedEffect(s.lockOn) { // with the lock on, the app's screens are hidden from screenshots and the recent-apps view
+        if (s.lockOn) act.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else act.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
     if (!s.ready) return
+    if (s.locked) {
+        // If the phone's own screen lock was removed, there is nothing to check against; turn the app lock off rather than lock the user out.
+        if (!AppLock.available(act)) { LaunchedEffect(Unit) { vm.setLock(false) }; return }
+        LockScreen(s.lockNote) { AppLock.ask(act, vm::unlocked) { vm.lockNote(it) } }
+        return
+    }
     if (!s.onboarded) {
         Onboarding(onSample = { vm.finishOnboarding(); vm.loadSample() }, onOwn = { vm.finishOnboarding(); vm.setSample(false); tab = 3 })
         return
@@ -126,7 +143,24 @@ private fun Onboarding(onSample: () -> Unit, onOwn: () -> Unit) {
 }
 
 @Composable
-private fun SampleBanner() = Text("SAMPLE DATA   today is Thu 3 Dec 2026", Modifier.fillMaxWidth().padding(Gap.edge, 6.dp), style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = LocalPalette.current.second)
+private fun LockScreen(note: String?, onUnlock: () -> Unit) {
+    LaunchedEffect(Unit) { onUnlock() }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        LifeCore(CoreState.IDLE, 9, 170.dp)
+        Spacer(Modifier.height(Gap.l))
+        Text("LifeCache is locked", style = MaterialTheme.typography.headlineMedium)
+        Soft("Unlock with your fingerprint or screen lock.", Modifier.padding(top = Gap.s))
+        note?.let { Soft(it, Modifier.padding(top = Gap.s)) }
+        Spacer(Modifier.height(Gap.l))
+        Button(onUnlock, Modifier.fillMaxWidth().heightIn(min = 54.dp)) { Text("Unlock") }
+    }
+}
+
+@Composable
+private fun SampleBanner() = Row(Modifier.fillMaxWidth().padding(Gap.edge, 8.dp, Gap.edge, 0.dp), horizontalArrangement = Arrangement.spacedBy(Gap.s)) {
+    Chip("Sample day, invented", LocalPalette.current.second)
+    Chip("Today is Thu 3 Dec 2026", LocalPalette.current.soft)
+}
 
 @Composable
 private fun VaultScreen(s: UiState, vm: LifeViewModel) {
@@ -181,9 +215,23 @@ private fun VaultScreen(s: UiState, vm: LifeViewModel) {
             }
         }
         item {
+            val act = LocalContext.current as android.app.Activity
+            val can = AppLock.available(act)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Heading("App lock")
+                    Text(if (can) "Ask for your fingerprint or screen lock when LifeCache opens. Android checks it; LifeCache never sees it." else "Set a screen lock in Android settings first. LifeCache uses the phone's own lock and has no password of its own.", style = MaterialTheme.typography.bodySmall)
+                }
+                // Turning the lock on needs one successful unlock, so it cannot be enabled by someone who does not know the phone's lock.
+                Switch(s.lockOn, { on -> if (on) AppLock.ask(act, { vm.setLock(true) }) { vm.note(ImportResult("App lock", false, it)) } else vm.setLock(false) }, enabled = can || s.lockOn,
+                    modifier = Modifier.semantics { contentDescription = "App lock" })
+            }
+        }
+        item {
             Heading("Privacy facts")
             Fact("Internet permission", if (s.hasNetwork) "PRESENT" else "Absent in installed app")
             Fact("Processing", "On this device")
+            Fact("App lock", if (s.lockOn) "On, uses Android authentication" else "Off")
             Fact("Text recognition", "Bundled ML Kit model")
             Fact("Cloud backup", "Disabled")
             Fact("Stored files", "${s.artifacts.size}")

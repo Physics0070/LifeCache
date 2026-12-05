@@ -26,6 +26,7 @@ data class UiState(
     val evidenceOnly: Boolean = false, val removed: Set<String> = emptySet(),
     val days: List<java.time.LocalDate> = emptyList(), val day: DayReport? = null,
     val recording: Boolean = false, val samples: Int = 0, val busy: String? = null, val results: List<ImportResult> = emptyList(), val dbBytes: Long = 0, val hasNetwork: Boolean = false,
+    val lockOn: Boolean = false, val locked: Boolean = false, val lockNote: String? = null,
 ) {
     val scoped get() = artifacts.filter { (it.origin == Origin.SAMPLE.name) == sample }
 }
@@ -48,11 +49,16 @@ class LifeViewModel(app: Application) : AndroidViewModel(app) {
     private val origin get() = if (_s.value.sample) "SAMPLE" else "REAL"
 
     init {
-        _s.update { it.copy(sample = prefs.getBoolean("sample", true), onboarded = prefs.getBoolean("onboarded", false)) }
+        _s.update { it.copy(sample = prefs.getBoolean("sample", true), onboarded = prefs.getBoolean("onboarded", false)).let { s -> prefs.getBoolean("lock", false).let { l -> s.copy(lockOn = l, locked = l) } } }
         work(null) {}
     }
 
     fun file(id: String): File = importer.file(id)
+    /** The lock only changes what is shown; it is a user choice, never evidence. */
+    fun setLock(on: Boolean) { prefs.edit().putBoolean("lock", on).apply(); _s.update { it.copy(lockOn = on, locked = false, lockNote = null) } }
+    fun lockNow() { _s.update { if (it.lockOn) it.copy(locked = true) else it } }
+    fun unlocked() { _s.update { it.copy(locked = false, lockNote = null) } }
+    fun lockNote(t: String?) { _s.update { it.copy(lockNote = t) } }
     fun finishOnboarding() { prefs.edit().putBoolean("onboarded", true).apply(); _s.update { it.copy(onboarded = true) } }
 
     /** All writes run one at a time, then everything shown is recomputed from stored evidence. */

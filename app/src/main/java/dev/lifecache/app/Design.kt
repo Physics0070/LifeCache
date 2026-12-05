@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -50,7 +51,8 @@ val LocalCalm = staticCompositionLocalOf { false } // true when the user has tur
 
 object Gap { val s = 8.dp; val m = 16.dp; val l = 24.dp; val edge = 20.dp }
 object Motion { const val quick = 160; const val normal = 280; const val slow = 520 }
-val Corner = RoundedCornerShape(20.dp)
+val Corner = RoundedCornerShape(22.dp)
+val Pillshape = RoundedCornerShape(50)
 
 private val Type = Typography().let { t ->
     val tight = TextStyle(letterSpacing = (-.4).sp)
@@ -84,11 +86,50 @@ fun LifeTheme(content: @Composable () -> Unit) {
 fun tone(s: Status): Color = LocalPalette.current.let { when (s) { Status.OBSERVED -> it.good; Status.INFERRED -> it.unsure; Status.CONFLICTING -> it.bad; Status.UNKNOWN -> it.soft } }
 
 @Composable
-fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.clip(Corner).background(LocalPalette.current.panel).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(Gap.m), content = content)
+fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, tint: Color? = null, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    val fill = if (tint == null) Brush.verticalGradient(listOf(p.panel, p.panel)) else Brush.linearGradient(listOf(tint.copy(alpha = .16f), p.panel, p.panel))
+    Column(modifier.clip(Corner).background(fill).border(1.dp, (tint ?: p.line).copy(alpha = if (tint == null) .55f else .45f), Corner)
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(18.dp), content = content)
+}
+
+/** Small spaced capitals above a title: says what kind of thing follows. */
+@Composable
+fun Eyebrow(t: String, modifier: Modifier = Modifier, color: Color = LocalPalette.current.soft) =
+    Text(t.uppercase(), modifier, color = color, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.SemiBold)
+
+/** Status as a tinted capsule: shape, word and colour together. */
+@Composable
+fun Pill(s: Status, word: String, modifier: Modifier = Modifier) =
+    Box(modifier.clip(Pillshape).background(tone(s).copy(alpha = .13f)).border(1.dp, tone(s).copy(alpha = .35f), Pillshape).padding(horizontal = 10.dp, vertical = 5.dp)) { StatusTag(s, word) }
+
+/** A neutral capsule for facts such as "Offline". */
+@Composable
+fun Chip(t: String, color: Color = LocalPalette.current.accent, modifier: Modifier = Modifier) = Row(
+    modifier.clip(Pillshape).background(color.copy(alpha = .12f)).padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+    Spacer(Modifier.width(6.dp))
+    Text(t, color = color, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+}
+
+/** "6 h 23 min" reads better as 6h 23m in a tile. */
+fun compact(t: String) = t.replace(" h ", "h ").replace(" h", "h").replace(" min", "m")
+
+/** A figure with its unit set smaller, e.g. 12.1 km. */
+@Composable
+fun Stat(value: String, label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, accent: Color? = null) = Panel(modifier.heightIn(min = 96.dp), onClick) {
+    val parts = Regex("^([\\d.,–]+)\\s*(.*)$").find(value)
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(parts?.groupValues?.get(1) ?: value, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, color = accent ?: LocalPalette.current.ink, maxLines = 1, softWrap = false)
+        parts?.groupValues?.get(2)?.takeIf { it.isNotBlank() }?.let { Text(" $it", fontSize = 14.sp, lineHeight = 22.sp, color = LocalPalette.current.soft, maxLines = 1, softWrap = false) }
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(label, color = LocalPalette.current.soft, fontSize = 13.sp, maxLines = 1)
+}
 
 @Composable
-fun Heading(t: String, modifier: Modifier = Modifier) = Text(t, modifier.padding(top = Gap.s).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+fun Heading(t: String, modifier: Modifier = Modifier) = Text(t, modifier.padding(top = 14.dp, bottom = 2.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
 
 @Composable
 fun Soft(t: String, modifier: Modifier = Modifier) = Text(t, modifier, color = LocalPalette.current.soft, style = MaterialTheme.typography.bodyMedium)
@@ -143,7 +184,7 @@ fun Ring(percent: Int, modifier: Modifier = Modifier, label: String) {
             drawArc(p.line, 0f, 360f, false, style = Stroke(7.dp.toPx()))
             drawArc(p.accent, -90f, 360 * v, false, style = Stroke(7.dp.toPx(), cap = StrokeCap.Round))
         }
-        Text("$percent%", fontSize = 20.sp, fontWeight = FontWeight.Medium)
+        Text("$percent%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
