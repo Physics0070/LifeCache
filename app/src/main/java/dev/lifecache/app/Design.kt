@@ -42,16 +42,24 @@ data class Palette(
     val ground: Color, val raised: Color, val panel: Color, val ink: Color, val soft: Color, val line: Color,
     val accent: Color, val second: Color, val good: Color, val unsure: Color, val bad: Color, val onAccent: Color,
 )
-private val Night = Palette(Color(0xFF080B12), Color(0xFF101622), Color(0xFF151D2B), Color(0xFFF1F5F9), Color(0xFFA3B1C6), Color(0xFF263145),
-    Color(0xFF64D9FF), Color(0xFFA78BFA), Color(0xFF34D399), Color(0xFFFBBF24), Color(0xFFF87171), Color(0xFF05202B))
-private val Day = Palette(Color(0xFFF6F8FB), Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFF0D1522), Color(0xFF4A5870), Color(0xFFD9E0EA),
-    Color(0xFF006A8A), Color(0xFF5B3FC4), Color(0xFF0A7350), Color(0xFF865600), Color(0xFFB3261E), Color(0xFFFFFFFF))
-val LocalPalette = staticCompositionLocalOf { Night }
+/**
+ * Receipt. LifeCache gives memories receipts, so the app looks like one: cool thermal-paper ground, slips of printed paper,
+ * near-black ink, one carbon-copy blue for actions, and rubber-stamp colours for status. One committed theme, light by design.
+ * ground desk-grey thermal paper | raised/panel printed slip | ink thermal print | soft faded print (AA on both) | line perforation
+ * accent carbon copy | second plum stamp | good filed green | unsure ochre | bad stamp red
+ */
+private val Receipt = Palette(
+    ground = Color(0xFFE4E5E0), raised = Color(0xFFF4F4F1), panel = Color(0xFFFBFBF8), ink = Color(0xFF141413), soft = Color(0xFF5A5C57), line = Color(0xFFC9CBC4),
+    accent = Color(0xFF2338D6), second = Color(0xFF7A2E5C), good = Color(0xFF0E7144), unsure = Color(0xFF9A5A00), bad = Color(0xFFC0261C), onAccent = Color(0xFFFFFFFF),
+)
+val LocalPalette = staticCompositionLocalOf { Receipt }
+/** Figures and times are set like a till roll. */
+val Till = androidx.compose.ui.text.font.FontFamily.Monospace
 val LocalCalm = staticCompositionLocalOf { false } // true when the user has turned animations off
 
 object Gap { val s = 8.dp; val m = 16.dp; val l = 24.dp; val edge = 20.dp }
 object Motion { const val quick = 160; const val normal = 280; const val slow = 520 }
-val Corner = RoundedCornerShape(22.dp)
+val Corner = RoundedCornerShape(6.dp)
 val Pillshape = RoundedCornerShape(50)
 
 private val Type = Typography().let { t ->
@@ -69,8 +77,8 @@ private val Type = Typography().let { t ->
 
 @Composable
 fun LifeTheme(content: @Composable () -> Unit) {
-    val p = if (isSystemInDarkTheme()) Night else Day
-    val scheme = (if (p === Night) darkColorScheme() else lightColorScheme()).copy(
+    val p = Receipt
+    val scheme = lightColorScheme().copy(
         primary = p.accent, onPrimary = p.onAccent, secondary = p.second, background = p.ground, surface = p.ground, onSurface = p.ink, onBackground = p.ink,
         onSurfaceVariant = p.soft, surfaceContainer = p.raised, surfaceContainerLow = p.raised, surfaceContainerHigh = p.panel, surfaceContainerHighest = p.panel,
         surfaceVariant = p.panel, outline = p.soft, outlineVariant = p.line, secondaryContainer = p.panel, onSecondaryContainer = p.ink, error = p.bad,
@@ -88,8 +96,7 @@ fun tone(s: Status): Color = LocalPalette.current.let { when (s) { Status.OBSERV
 @Composable
 fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, tint: Color? = null, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalPalette.current
-    val fill = if (tint == null) Brush.verticalGradient(listOf(p.panel, p.panel)) else Brush.linearGradient(listOf(tint.copy(alpha = .16f), p.panel, p.panel))
-    Column(modifier.clip(Corner).background(fill).border(1.dp, (tint ?: p.line).copy(alpha = if (tint == null) .55f else .45f), Corner)
+    Column(modifier.clip(Corner).background(p.panel).border(if (tint == null) 1.dp else 1.5.dp, tint ?: p.line, Corner)
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(18.dp), content = content)
 }
 
@@ -121,7 +128,7 @@ fun compact(t: String) = t.replace(" h ", "h ").replace(" h", "h").replace(" min
 fun Stat(value: String, label: String, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, accent: Color? = null) = Panel(modifier.heightIn(min = 96.dp), onClick) {
     val parts = Regex("^([\\d.,–]+)\\s*(.*)$").find(value)
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(parts?.groupValues?.get(1) ?: value, fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, color = accent ?: LocalPalette.current.ink, maxLines = 1, softWrap = false)
+        Text(parts?.groupValues?.get(1) ?: value, fontSize = 30.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"), color = accent ?: LocalPalette.current.ink, maxLines = 1, softWrap = false)
         parts?.groupValues?.get(2)?.takeIf { it.isNotBlank() }?.let { Text(" $it", fontSize = 14.sp, lineHeight = 22.sp, color = LocalPalette.current.soft, maxLines = 1, softWrap = false) }
     }
     Spacer(Modifier.height(6.dp))
@@ -184,7 +191,7 @@ fun Ring(percent: Int, modifier: Modifier = Modifier, label: String) {
             drawArc(p.line, 0f, 360f, false, style = Stroke(7.dp.toPx()))
             drawArc(p.accent, -90f, 360 * v, false, style = Stroke(7.dp.toPx(), cap = StrokeCap.Round))
         }
-        Text("$percent%", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text("$percent%", fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = Till)
     }
 }
 
@@ -207,12 +214,12 @@ fun LifeCore(state: CoreState, evidence: Int, size: Dp, modifier: Modifier = Mod
     Canvas(modifier.size(size).semantics { contentDescription = "LifeCore: $words, $evidence evidence items" }) {
         val c = center
         val r = this.size.minDimension / 2
-        drawCircle(Brush.radialGradient(listOf(main.copy(alpha = .30f + .10f * breath), Color.Transparent), c, r * .78f), r * .78f, c)
+        drawCircle(main.copy(alpha = .06f + .04f * breath), r * .62f, c)
         val core = r * (.26f + .025f * breath)
         if (state == CoreState.CONFLICT) {
             drawArc(p.accent, 100f, 160f, true, c - Offset(core + 5f, core), Size(core * 2, core * 2))
             drawArc(p.bad, -80f, 160f, true, c - Offset(core - 5f, core), Size(core * 2, core * 2))
-        } else drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .95f), main), c - Offset(core * .3f, core * .3f), core * 1.5f), core, c)
+        } else drawCircle(main, core, c)
         drawCircle(main.copy(alpha = .55f), r * .52f, c, style = Stroke(1.5.dp.toPx(), pathEffect = if (state == CoreState.UNCERTAIN) PathEffect.dashPathEffect(floatArrayOf(14f, 14f)) else null))
         val n = evidence.coerceIn(0, 14)
         for (i in 0 until n) {
@@ -222,5 +229,25 @@ fun LifeCore(state: CoreState, evidence: Int, size: Dp, modifier: Modifier = Mod
             drawLine(main.copy(alpha = if (state == CoreState.WORKING || state == CoreState.READY) .35f else .16f), o, c + (o - c) * (.52f * r / d), 1.dp.toPx())
             drawCircle(if (i % 4 == 3) p.second else main, r * .035f, o)
         }
+    }
+}
+
+/** A printed slip whose bottom edge is torn in a zig-zag, like a till receipt. */
+val Torn = androidx.compose.foundation.shape.GenericShape { size: androidx.compose.ui.geometry.Size, dir: androidx.compose.ui.unit.LayoutDirection ->
+    val t = 18f
+    val n = (size.width / (t * 2)).toInt().coerceAtLeast(1)
+    val w = size.width / n
+    moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height - t)
+    for (i in n downTo 1) { lineTo(w * i - w / 2, size.height); lineTo(w * (i - 1), size.height - t) }
+    close()
+}
+
+/** The slip itself: paper, a stamp-coloured top rule, the torn edge, and room for it at the bottom. */
+@Composable
+fun Slip(modifier: Modifier = Modifier, stamp: Color? = null, onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    Column(modifier.clip(Torn).background(p.panel).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)) {
+        Box(Modifier.fillMaxWidth().height(5.dp).background(stamp ?: p.ink))
+        Column(Modifier.padding(18.dp, 16.dp, 18.dp, 26.dp), content = content)
     }
 }

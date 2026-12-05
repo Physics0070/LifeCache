@@ -93,7 +93,7 @@ fun TodayScreen(s: UiState, vm: LifeViewModel, onVault: () -> Unit, onOpen: (Str
                 Soft("${r.signals.size} dated items, rebuilt in ${s.recMs} ms", Modifier.padding(top = 6.dp))
                 if (go != null) Text("See why  ›", Modifier.padding(top = 10.dp), color = LocalPalette.current.accent, style = MaterialTheme.typography.labelLarge)
             }
-            Panel(Modifier.fillMaxWidth(), if (go != null) ({ onStory(go) }) else null, tint = tone(lead)) {
+            Slip(Modifier.fillMaxWidth(), tone(lead), if (go != null) ({ onStory(go) }) else null) {
                 if (wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gap.m)) { LifeCore(st, r.signals.size, 112.dp); words() }
                 else Column { LifeCore(st, r.signals.size, 100.dp); words() }
             }

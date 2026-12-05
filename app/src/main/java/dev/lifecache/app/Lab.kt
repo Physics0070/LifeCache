@@ -107,10 +107,10 @@ fun AskScreen(s: UiState, vm: LifeViewModel, onOpen: (String) -> Unit, onAction:
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val p = LocalPalette.current
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                        Text(t.question, Modifier.fillMaxWidth(.86f).clip(Corner).background(p.accent.copy(alpha = .14f)).padding(14.dp), style = MaterialTheme.typography.titleMedium, color = p.ink)
+                        Text(t.question, Modifier.fillMaxWidth(.86f).clip(Corner).background(p.ink).padding(14.dp), style = MaterialTheme.typography.titleMedium, color = p.panel)
                     }
                     val lead = t.answer.lines.mapNotNull { it.status }.let { l -> if (Status.CONFLICTING in l) Status.CONFLICTING else l.firstOrNull() }
-                    Panel(Modifier.fillMaxWidth(), tint = lead?.let { tone(it) }) {
+                    Slip(Modifier.fillMaxWidth(), lead?.let { tone(it) }) {
                         Eyebrow("Answer from your evidence")
                         Spacer(Modifier.height(6.dp))
                         Text(t.answer.direct, style = MaterialTheme.typography.headlineSmall)
@@ -123,7 +123,7 @@ fun AskScreen(s: UiState, vm: LifeViewModel, onOpen: (String) -> Unit, onAction:
                                     Text(l.text.replace(support, ""), style = MaterialTheme.typography.bodyLarge)
                                     l.status?.let { st -> StatusTag(st, when (st) { Status.OBSERVED -> "recorded"; Status.INFERRED -> "inferred"; Status.CONFLICTING -> "disputed"; Status.UNKNOWN -> "unknown" }, Modifier.padding(top = 4.dp)) }
                                 }
-                                n?.let { Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) { Text(it, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = l.status?.let { s -> tone(s) } ?: p.ink); Text("support", fontSize = 11.sp, color = p.soft) } }
+                                n?.let { Column(Modifier.padding(start = 12.dp), horizontalAlignment = Alignment.End) { Text(it, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = Till, color = l.status?.let { s -> tone(s) } ?: p.ink); Text("support", fontSize = 11.sp, color = p.soft) } }
                             }
                         }
                     }

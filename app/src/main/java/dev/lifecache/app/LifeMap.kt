@@ -34,7 +34,7 @@ import dev.lifecache.engine.*
 import kotlin.math.*
 
 @Composable
-fun placeColours(): List<Color> = LocalPalette.current.let { p -> listOf(p.accent, p.second, p.good, p.unsure, Color(0xFFF472B6), Color(0xFF60A5FA)) }
+fun placeColours(): List<Color> = LocalPalette.current.let { p -> listOf(p.accent, p.second, p.good, p.unsure, Color(0xFF0E6E78), Color(0xFF4B5563)) }
 
 /** Flat projection around the day's own centre; accurate enough at city scale and needs no map service. */
 private class Projection(all: List<Geo>, private val w: Float, private val h: Float, pad: Float) {

@@ -87,7 +87,7 @@ fun EvidenceSheet(e: Event, s: UiState, vm: LifeViewModel, onXRay: (String) -> U
                 Panel(Modifier.fillMaxWidth(), tint = tone(e.status)) {
                     Eyebrow("Support")
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text("${b.score}", fontSize = 40.sp, lineHeight = 42.sp, fontWeight = FontWeight.SemiBold, color = tone(e.status))
+                        Text("${b.score}", fontSize = 40.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, fontFamily = Till, color = tone(e.status))
                         Text(" of 100", color = LocalPalette.current.soft, modifier = Modifier.padding(bottom = 5.dp))
                     }
                     Spacer(Modifier.height(8.dp))
